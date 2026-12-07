@@ -1,4 +1,5 @@
 import path from "path";
+import { readFile } from "node:fs/promises";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import svgrPlugin from "vite-plugin-svgr";
@@ -13,6 +14,93 @@ import { APP_ROUTES } from "./app_routes";
 import { MERMAID_CHUNKS_LIST_NAME } from "./data/cacheMermaidChunks";
 
 import type { Plugin, Rollup } from "vite";
+import { handleVscodeSessionRequest } from "../api/vscode/session-service";
+
+const mockVscodeSessionApiPlugin = (): Plugin => ({
+  name: "mock-vscode-session-api",
+  // Serve the mock document before vite-plugin-html's SPA history rewrite.
+  enforce: "pre",
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if (req.url?.split("?")[0] === "/mock-vscode.html") {
+        void readFile(
+          path.resolve(__dirname, "../public/mock-vscode.html"),
+          "utf8",
+        ).then(
+          (html) => {
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            res.setHeader("Cache-Control", "no-store");
+            res.end(html);
+          },
+          () => {
+            res.statusCode = 503;
+            res.end("Mock preview unavailable");
+          },
+        );
+        return;
+      }
+      if (req.url?.split("?")[0] !== "/api/vscode/session") {
+        return next();
+      }
+
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+
+      const respond = (statusCode: number, body: unknown) => {
+        res.statusCode = statusCode;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        if (statusCode === 405) {
+          res.setHeader("Allow", "POST");
+        }
+        res.end(JSON.stringify(body));
+      };
+
+      if (req.method !== "POST") {
+        void handleVscodeSessionRequest(req.method, undefined).then(
+          ({ statusCode, body }) => respond(statusCode, body),
+        );
+        return;
+      }
+
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let tooLarge = false;
+      req.on("data", (chunk: Buffer) => {
+        if (tooLarge) {
+          return;
+        }
+        size += chunk.length;
+        if (size > 4096) {
+          tooLarge = true;
+          respond(413, { error: "invalid_request" });
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on("end", async () => {
+        if (tooLarge || res.writableEnded) {
+          return;
+        }
+
+        let body: unknown;
+        try {
+          body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        } catch {
+          respond(400, { error: "invalid_request" });
+          return;
+        }
+
+        const result = await handleVscodeSessionRequest(req.method, body);
+        respond(result.statusCode, result.body);
+      });
+      req.on("error", () => {
+        if (!res.writableEnded) {
+          respond(400, { error: "invalid_request" });
+        }
+      });
+    });
+  },
+});
 
 /**
  * Collects into `lazyChunkFileNames` the chunks reachable only via a dynamic
@@ -272,6 +360,7 @@ export default defineConfig(({ mode }) => {
       assetsInlineLimit: 0,
     },
     plugins: [
+      mockVscodeSessionApiPlugin(),
       Sitemap({
         hostname: "https://excalidraw.com",
         outDir: "build",

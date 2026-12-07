@@ -497,4 +497,15 @@ describe("<Excalidraw/>", () => {
       "custom-excalidraw",
     );
   });
+
+  it("preserves the host VS Code action through tool option defaults", async () => {
+    const onVscode = vi.fn();
+    const { container } = await render(
+      <Excalidraw UIOptions={{ tools: { image: true, vscode: onVscode } }} />,
+    );
+    const button = queryByTestId(container, "toolbar-vscode");
+    expect(button).not.toBeNull();
+    fireEvent.click(button!);
+    expect(onVscode).toHaveBeenCalledTimes(1);
+  });
 });

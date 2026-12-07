@@ -8,6 +8,7 @@ import { t } from "../i18n";
 
 import { useEditorInterface, useStylesPanelMode } from "./App";
 import { HintViewer } from "./HintViewer";
+import { IconButton } from "./IconButton";
 import { Island } from "./Island";
 import { LockButton } from "./LockButton";
 import { PenModeButton } from "./PenModeButton";
@@ -24,6 +25,7 @@ import {
   MagicIcon,
   mermaidLogoIcon,
   DotsIcon,
+  VSCodeIcon,
 } from "./icons";
 import {
   ArrowToolButton,
@@ -313,6 +315,17 @@ export const Toolbar = ({
           className="App-toolbar__divider"
           style={{ marginLeft: "0.25rem" }}
         />
+
+        {UIOptions.tools?.vscode && (
+          <IconButton
+            type="button"
+            icon={VSCodeIcon}
+            aria-label="VS Code"
+            title="VS Code"
+            data-testid="toolbar-vscode"
+            onClick={UIOptions.tools.vscode}
+          />
+        )}
 
         <ExtraToolsDropdown
           app={app}

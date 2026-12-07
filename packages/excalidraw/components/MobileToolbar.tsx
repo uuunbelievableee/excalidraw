@@ -34,6 +34,7 @@ import {
   mermaidLogoIcon,
   MagicIcon,
   stickyNoteToolIcon,
+  VSCodeIcon,
 } from "./icons";
 
 import "./ToolIcon.scss";
@@ -315,6 +316,15 @@ export const MobileToolbar = ({ app, setAppState }: MobileToolbarProps) => {
           >
             {t("toolBar.embeddable")}
           </DropdownMenu.Item>
+          {app.props.UIOptions.tools?.vscode && (
+            <DropdownMenu.Item
+              onSelect={app.props.UIOptions.tools.vscode}
+              icon={VSCodeIcon}
+              data-testid="toolbar-vscode"
+            >
+              VS Code
+            </DropdownMenu.Item>
+          )}
           <DropdownMenu.Item
             onSelect={() => app.setActiveTool({ type: "autoshape" })}
             icon={drawShapeToolIcon}

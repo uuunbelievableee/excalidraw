@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VS Code 模拟预览</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #1e1e1e;
+        color: #ededed;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+      }
+      header {
+        padding: 12px 18px;
+        background: #252526;
+        border-bottom: 1px solid #3c3c3c;
+        font-size: 14px;
+      }
+      main {
+        padding: 20px;
+      }
+      .notice {
+        padding: 10px 12px;
+        margin-bottom: 16px;
+        color: #f4d58d;
+        background: #3b3423;
+        border: 1px solid #71613a;
+        border-radius: 4px;
+        font-size: 13px;
+      }
+      .editor {
+        display: grid;
+        grid-template-columns: 150px minmax(0, 1fr);
+        min-height: 240px;
+        border: 1px solid #3c3c3c;
+      }
+      .file {
+        padding: 14px;
+        background: #252526;
+      }
+      pre {
+        margin: 0;
+        padding: 16px;
+        overflow: auto;
+      }
+      .terminal {
+        min-height: 110px;
+        padding: 14px 16px;
+        border: 1px solid #3c3c3c;
+        border-top: 0;
+        color: #b8d7a3;
+      }
+      @media (max-width: 520px) {
+        .editor {
+          grid-template-columns: 100px minmax(0, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>VS Code · AI Builder</header>
+    <main>
+      <div class="notice">模拟预览：当前未连接 OpenLabs，也不会执行代码。</div>
+      <section class="editor" aria-label="模拟编辑器">
+        <div class="file">EXPLORER<br /><br />hello.py</div>
+        <pre>print("hello")</pre>
+      </section>
+      <section class="terminal" aria-label="模拟终端">
+        TERMINAL<br /><br />本地模拟服务占位；真实 Python 执行待后续云端验收。
+      </section>
+    </main>
+  </body>
+</html>

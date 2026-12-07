@@ -1,0 +1,100 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  handleVscodeSessionRequest,
+  type VscodeSessionProvider,
+} from "./session-service";
+
+const futureExpiry = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+describe("mock VS Code session API", () => {
+  it.each(["open", "refresh"] as const)(
+    "returns a simulated preview for %s",
+    async (action) => {
+      const result = await handleVscodeSessionRequest("POST", { action });
+
+      expect(result.statusCode).toBe(200);
+      expect(result.body).toMatchObject({
+        status: "ready",
+        provider: "mock",
+        previewUrl: "/mock-vscode.html",
+      });
+      expect(
+        Date.parse((result.body as { expiresAt: string }).expiresAt),
+      ).toBeGreaterThan(Date.now());
+    },
+  );
+
+  it("rejects methods other than POST", async () => {
+    await expect(handleVscodeSessionRequest("GET", undefined)).resolves.toEqual(
+      {
+        statusCode: 405,
+        body: { error: "method_not_allowed" },
+      },
+    );
+  });
+
+  it.each([
+    null,
+    [],
+    {},
+    { action: "delete" },
+    { action: "open", command: "arbitrary command" },
+  ])("rejects invalid or extra request fields", async (body) => {
+    const provider: VscodeSessionProvider = {
+      open: vi.fn(),
+      refresh: vi.fn(),
+    };
+
+    const result = await handleVscodeSessionRequest("POST", body, provider);
+
+    expect(result).toEqual({
+      statusCode: 400,
+      body: { error: "invalid_request" },
+    });
+    expect(provider.open).not.toHaveBeenCalled();
+    expect(provider.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "//untrusted.example/path",
+    "https://user:password@preview.example/path",
+    "http://untrusted.example/path",
+  ])("rejects an unsafe provider URL without returning it", async (url) => {
+    const provider: VscodeSessionProvider = {
+      open: vi.fn().mockResolvedValue({
+        provider: "openlabs",
+        previewUrl: url,
+        expiresAt: futureExpiry(),
+      }),
+      refresh: vi.fn(),
+    };
+
+    await expect(
+      handleVscodeSessionRequest("POST", { action: "open" }, provider),
+    ).resolves.toEqual({
+      statusCode: 503,
+      body: { error: "session_unavailable" },
+    });
+  });
+
+  it("does not return provider errors or their sensitive details", async () => {
+    const provider: VscodeSessionProvider = {
+      open: vi.fn().mockRejectedValue(new Error("TOKEN_SENTINEL")),
+      refresh: vi.fn(),
+    };
+
+    const result = await handleVscodeSessionRequest(
+      "POST",
+      { action: "open" },
+      provider,
+    );
+
+    expect(result).toEqual({
+      statusCode: 503,
+      body: { error: "session_unavailable" },
+    });
+    expect(JSON.stringify(result)).not.toContain("TOKEN_SENTINEL");
+  });
+});

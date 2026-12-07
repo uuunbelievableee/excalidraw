@@ -31,6 +31,7 @@ import {
   resolvablePromise,
   isRunningInIframe,
   isDevEnv,
+  viewportCoordsToSceneCoords,
 } from "@excalidraw/common";
 import polyfill from "@excalidraw/excalidraw/polyfill";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -53,7 +54,7 @@ import {
   restoreAppState,
   restoreElements,
 } from "@excalidraw/excalidraw/data/restore";
-import { newElementWith } from "@excalidraw/element";
+import { newEmbeddableElement, newElementWith } from "@excalidraw/element";
 import { isInitializedImageElement } from "@excalidraw/element";
 import clsx from "clsx";
 import {
@@ -149,6 +150,7 @@ import "./index.scss";
 
 import { ExcalidrawPlusPromoBanner } from "./components/ExcalidrawPlusPromoBanner";
 import { AppSidebar } from "./components/AppSidebar";
+import { VscodeEmbed } from "./components/VscodeEmbed";
 
 import type { CollabAPI } from "./collab/Collab";
 
@@ -375,6 +377,38 @@ const initializeScene = async (opts: {
 
 const ExcalidrawWrapper = () => {
   const excalidrawAPI = useExcalidrawAPI();
+  const appContainerRef = useRef<HTMLDivElement>(null);
+
+  const handleAddVscode = useCallback(() => {
+    const ownerWindow = appContainerRef.current?.ownerDocument.defaultView;
+    if (!excalidrawAPI || !ownerWindow) {
+      return;
+    }
+
+    const appState = excalidrawAPI.getAppState();
+    const center = viewportCoordsToSceneCoords(
+      {
+        clientX: appState.offsetLeft + appState.width / 2,
+        clientY: appState.offsetTop + appState.height / 2,
+      },
+      appState,
+    );
+    const sessionEndpoint = `${ownerWindow.location.origin}/api/vscode/session`;
+    const element = newEmbeddableElement({
+      type: "embeddable",
+      x: center.x - 320,
+      y: center.y - 200,
+      width: 640,
+      height: 400,
+      link: sessionEndpoint,
+      customData: { aiBuilderVscode: true },
+    });
+
+    excalidrawAPI.updateScene({
+      elements: [...excalidrawAPI.getSceneElementsIncludingDeleted(), element],
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+  }, [excalidrawAPI]);
 
   const [errorMessage, setErrorMessage] = useState("");
   const isCollabDisabled = isRunningInIframe();
@@ -956,6 +990,7 @@ const ExcalidrawWrapper = () => {
 
   return (
     <div
+      ref={appContainerRef}
       style={{ height: "100%" }}
       className={clsx("excalidraw-app", {
         "is-collaborating": isCollaborating,
@@ -970,6 +1005,7 @@ const ExcalidrawWrapper = () => {
         isCollaborating={isCollaborating}
         onPointerUpdate={collabAPI?.onPointerUpdate}
         UIOptions={{
+          tools: { image: true, vscode: handleAddVscode },
           canvasActions: {
             toggleTheme: true,
             export: {
@@ -1042,6 +1078,32 @@ const ExcalidrawWrapper = () => {
             });
           }
         }}
+        validateEmbeddable={(link) => {
+          const ownerWindow =
+            appContainerRef.current?.ownerDocument.defaultView;
+          if (!ownerWindow) {
+            return false;
+          }
+          try {
+            const url = ownerWindow.document.createElement("a");
+            url.href = link;
+            return url.origin === ownerWindow.location.origin &&
+              url.pathname === "/api/vscode/session"
+              ? true
+              : undefined;
+          } catch {
+            return false;
+          }
+        }}
+        renderEmbeddable={(element) =>
+          element.customData?.aiBuilderVscode === true ? (
+            <VscodeEmbed
+              key={element.id}
+              elementId={element.id}
+              sessionEndpoint={element.link ?? ""}
+            />
+          ) : null
+        }
       >
         <AppMainMenu
           onCollabDialogOpen={onCollabDialogOpen}
