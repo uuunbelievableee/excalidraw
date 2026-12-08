@@ -1,7 +1,7 @@
 export type VscodeSessionAction = "open" | "refresh";
 
 export type VscodeSession = {
-  provider: "mock" | "openlabs";
+  provider: "mock" | "openlabs" | "local-code-server";
   previewUrl: string;
   expiresAt: string;
 };
@@ -18,7 +18,7 @@ export interface VscodeSessionProvider {
 const MOCK_PREVIEW_PATH = "/mock-vscode.html";
 const PREVIEW_TTL_MS = 60 * 60 * 1000;
 
-const mockProvider: VscodeSessionProvider = {
+export const mockVscodeSessionProvider: VscodeSessionProvider = {
   async open() {
     return createMockSession();
   },
@@ -38,6 +38,25 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isValidAction = (value: unknown): value is VscodeSessionAction =>
   value === "open" || value === "refresh";
+
+const isSafeLocalCodeServerPreviewUrl = (value: unknown): value is string => {
+  if (typeof value !== "string" || value.length > 4096) {
+    return false;
+  }
+
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "http:" &&
+      (url.hostname === "127.0.0.1" || url.hostname === "localhost") &&
+      url.port === "8080" &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+};
 
 const isSafePreviewUrl = (value: unknown): value is string => {
   if (typeof value !== "string" || value.length > 4096) {
@@ -69,23 +88,31 @@ const isValidSession = (value: unknown): value is VscodeSession => {
   const expiresAt =
     typeof value.expiresAt === "string" ? Date.parse(value.expiresAt) : NaN;
 
+  const isKnownProvider =
+    value.provider === "mock" ||
+    value.provider === "openlabs" ||
+    value.provider === "local-code-server";
+  const isSafeUrl =
+    value.provider === "local-code-server"
+      ? isSafeLocalCodeServerPreviewUrl(value.previewUrl)
+      : isSafePreviewUrl(value.previewUrl);
+
   return (
-    (value.provider === "mock" || value.provider === "openlabs") &&
-    isSafePreviewUrl(value.previewUrl) &&
+    isKnownProvider &&
+    isSafeUrl &&
     Number.isFinite(expiresAt) &&
     expiresAt > Date.now()
   );
 };
 
 /**
- * Provider-neutral session endpoint logic. The current provider is deliberately
- * local and simulated; a later OpenLabs adapter can implement the same two
- * operations without changing the HTTP contract or exposing command input.
+ * Provider-neutral session endpoint logic. Mock, loopback code-server, and
+ * OpenLabs adapters share this contract without exposing command input.
  */
 export const handleVscodeSessionRequest = async (
   method: string | undefined,
   body: unknown,
-  provider: VscodeSessionProvider = mockProvider,
+  provider: VscodeSessionProvider = mockVscodeSessionProvider,
 ): Promise<{ statusCode: number; body: SessionResponse }> => {
   if (method !== "POST") {
     return {

@@ -15,92 +15,103 @@ import { MERMAID_CHUNKS_LIST_NAME } from "./data/cacheMermaidChunks";
 
 import type { Plugin, Rollup } from "vite";
 import { handleVscodeSessionRequest } from "../api/vscode/session-service";
+import { getVscodeSessionProvider } from "../api/vscode/provider";
 
-const mockVscodeSessionApiPlugin = (): Plugin => ({
-  name: "mock-vscode-session-api",
-  // Serve the mock document before vite-plugin-html's SPA history rewrite.
-  enforce: "pre",
-  configureServer(server) {
-    server.middlewares.use((req, res, next) => {
-      if (req.url?.split("?")[0] === "/mock-vscode.html") {
-        void readFile(
-          path.resolve(__dirname, "../public/mock-vscode.html"),
-          "utf8",
-        ).then(
-          (html) => {
-            res.setHeader("Content-Type", "text/html; charset=utf-8");
-            res.setHeader("Cache-Control", "no-store");
-            res.end(html);
-          },
-          () => {
-            res.statusCode = 503;
-            res.end("Mock preview unavailable");
-          },
-        );
-        return;
-      }
-      if (req.url?.split("?")[0] !== "/api/vscode/session") {
-        return next();
-      }
+const vscodeSessionApiPlugin = (
+  environment: Record<string, string | undefined>,
+): Plugin => {
+  const provider = getVscodeSessionProvider(environment);
 
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-
-      const respond = (statusCode: number, body: unknown) => {
-        res.statusCode = statusCode;
-        res.setHeader("Content-Type", "application/json; charset=utf-8");
-        if (statusCode === 405) {
-          res.setHeader("Allow", "POST");
-        }
-        res.end(JSON.stringify(body));
-      };
-
-      if (req.method !== "POST") {
-        void handleVscodeSessionRequest(req.method, undefined).then(
-          ({ statusCode, body }) => respond(statusCode, body),
-        );
-        return;
-      }
-
-      const chunks: Buffer[] = [];
-      let size = 0;
-      let tooLarge = false;
-      req.on("data", (chunk: Buffer) => {
-        if (tooLarge) {
+  return {
+    name: "vscode-session-api",
+    // Serve the mock document before vite-plugin-html's SPA history rewrite.
+    enforce: "pre",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split("?")[0] === "/mock-vscode.html") {
+          void readFile(
+            path.resolve(__dirname, "../public/mock-vscode.html"),
+            "utf8",
+          ).then(
+            (html) => {
+              res.setHeader("Content-Type", "text/html; charset=utf-8");
+              res.setHeader("Cache-Control", "no-store");
+              res.end(html);
+            },
+            () => {
+              res.statusCode = 503;
+              res.end("Mock preview unavailable");
+            },
+          );
           return;
         }
-        size += chunk.length;
-        if (size > 4096) {
-          tooLarge = true;
-          respond(413, { error: "invalid_request" });
+        if (req.url?.split("?")[0] !== "/api/vscode/session") {
+          return next();
+        }
+
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+
+        const respond = (statusCode: number, body: unknown) => {
+          res.statusCode = statusCode;
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          if (statusCode === 405) {
+            res.setHeader("Allow", "POST");
+          }
+          res.end(JSON.stringify(body));
+        };
+
+        if (req.method !== "POST") {
+          void handleVscodeSessionRequest(req.method, undefined, provider).then(
+            ({ statusCode, body }) => respond(statusCode, body),
+          );
           return;
         }
-        chunks.push(chunk);
+
+        const chunks: Buffer[] = [];
+        let size = 0;
+        let tooLarge = false;
+        req.on("data", (chunk: Buffer) => {
+          if (tooLarge) {
+            return;
+          }
+          size += chunk.length;
+          if (size > 4096) {
+            tooLarge = true;
+            respond(413, { error: "invalid_request" });
+            return;
+          }
+          chunks.push(chunk);
+        });
+        req.on("end", async () => {
+          if (tooLarge || res.writableEnded) {
+            return;
+          }
+
+          let body: unknown;
+          try {
+            body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          } catch {
+            respond(400, { error: "invalid_request" });
+            return;
+          }
+
+          const result = await handleVscodeSessionRequest(
+            req.method,
+            body,
+            provider,
+          );
+          respond(result.statusCode, result.body);
+        });
+        req.on("error", () => {
+          if (!res.writableEnded) {
+            respond(400, { error: "invalid_request" });
+          }
+        });
       });
-      req.on("end", async () => {
-        if (tooLarge || res.writableEnded) {
-          return;
-        }
-
-        let body: unknown;
-        try {
-          body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        } catch {
-          respond(400, { error: "invalid_request" });
-          return;
-        }
-
-        const result = await handleVscodeSessionRequest(req.method, body);
-        respond(result.statusCode, result.body);
-      });
-      req.on("error", () => {
-        if (!res.writableEnded) {
-          respond(400, { error: "invalid_request" });
-        }
-      });
-    });
-  },
-});
+    },
+  };
+};
 
 /**
  * Collects into `lazyChunkFileNames` the chunks reachable only via a dynamic
@@ -226,7 +237,12 @@ const lazyChunksPlugin = (
 
 export default defineConfig(({ mode }) => {
   // To load .env variables
-  const envVars = loadEnv(mode, `../`);
+  const envVars = loadEnv(mode, `../`, [
+    "VITE_",
+    "VSCODE_SESSION_PROVIDER",
+    "OPENLABS_TOKEN",
+    "LOCAL_CODE_SERVER_HOST",
+  ]);
   // mermaid (+ its many deps & per-diagram chunks) is lazy-loaded and large,
   // so we don't precache it (the app caches it once the TTD dialog is opened,
   // see `cacheMermaidChunks`). Populated at build time by `lazyChunksPlugin`.
@@ -360,7 +376,14 @@ export default defineConfig(({ mode }) => {
       assetsInlineLimit: 0,
     },
     plugins: [
-      mockVscodeSessionApiPlugin(),
+      vscodeSessionApiPlugin({
+        VSCODE_SESSION_PROVIDER:
+          envVars.VSCODE_SESSION_PROVIDER ??
+          process.env.VSCODE_SESSION_PROVIDER,
+        OPENLABS_TOKEN: envVars.OPENLABS_TOKEN ?? process.env.OPENLABS_TOKEN,
+        LOCAL_CODE_SERVER_HOST:
+          envVars.LOCAL_CODE_SERVER_HOST ?? process.env.LOCAL_CODE_SERVER_HOST,
+      }),
       Sitemap({
         hostname: "https://excalidraw.com",
         outDir: "build",

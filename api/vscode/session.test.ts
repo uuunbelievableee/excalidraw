@@ -61,6 +61,7 @@ describe("mock VS Code session API", () => {
     "//untrusted.example/path",
     "https://user:password@preview.example/path",
     "http://untrusted.example/path",
+    "http://127.0.0.1:8080/",
   ])("rejects an unsafe provider URL without returning it", async (url) => {
     const provider: VscodeSessionProvider = {
       open: vi.fn().mockResolvedValue({

@@ -1,4 +1,5 @@
 import { handleVscodeSessionRequest } from "./session-service";
+import { getVscodeSessionProvider } from "./provider";
 
 type ApiRequest = {
   method?: string;
@@ -15,7 +16,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
 
-  const result = await handleVscodeSessionRequest(req.method, req.body);
+  const result = await handleVscodeSessionRequest(
+    req.method,
+    req.body,
+    getVscodeSessionProvider(process.env),
+  );
 
   if (result.statusCode === 405) {
     res.setHeader("Allow", "POST");

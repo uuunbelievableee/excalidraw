@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 type SessionResponse = {
   status: "ready";
-  provider: "mock" | "openlabs";
+  provider: "mock" | "openlabs" | "local-code-server";
   previewUrl: string;
   expiresAt: string;
 };
@@ -15,7 +15,9 @@ const isSessionResponse = (value: unknown): value is SessionResponse => {
   const session = value as Partial<SessionResponse>;
   return (
     session.status === "ready" &&
-    (session.provider === "mock" || session.provider === "openlabs") &&
+    (session.provider === "mock" ||
+      session.provider === "openlabs" ||
+      session.provider === "local-code-server") &&
     typeof session.previewUrl === "string" &&
     typeof session.expiresAt === "string"
   );
@@ -24,6 +26,7 @@ const isSessionResponse = (value: unknown): value is SessionResponse => {
 const resolvePreviewUrl = (
   ownerWindow: Window,
   previewUrl: string,
+  provider: SessionResponse["provider"],
 ): string | null => {
   try {
     const url = ownerWindow.document.createElement("a");
@@ -31,9 +34,17 @@ const resolvePreviewUrl = (
     const isSameOriginLocalPreview =
       ownerWindow.location.protocol === "http:" &&
       url.origin === ownerWindow.location.origin;
+    const isLocalCodeServer =
+      provider === "local-code-server" &&
+      ownerWindow.location.protocol === "http:" &&
+      url.protocol === "http:" &&
+      (url.hostname === "127.0.0.1" || url.hostname === "localhost") &&
+      url.port === "8080";
 
     if (
-      (url.protocol !== "https:" && !isSameOriginLocalPreview) ||
+      (url.protocol !== "https:" &&
+        !isSameOriginLocalPreview &&
+        !isLocalCodeServer) ||
       url.username ||
       url.password
     ) {
@@ -55,12 +66,12 @@ export const VscodeEmbed = ({
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [message, setMessage] = useState("正在连接模拟服务…");
+  const [message, setMessage] = useState("正在连接 VS Code 服务…");
 
   useEffect(() => {
     const ownerWindow = rootRef.current?.ownerDocument.defaultView;
     if (!ownerWindow) {
-      setMessage("无法连接模拟服务");
+      setMessage("无法连接 VS Code 服务");
       return;
     }
 
@@ -86,7 +97,11 @@ export const VscodeEmbed = ({
           throw new Error("session_unavailable");
         }
 
-        const resolvedUrl = resolvePreviewUrl(ownerWindow, data.previewUrl);
+        const resolvedUrl = resolvePreviewUrl(
+          ownerWindow,
+          data.previewUrl,
+          data.provider,
+        );
         const expiresAt = Date.parse(data.expiresAt);
         if (!resolvedUrl || !Number.isFinite(expiresAt)) {
           throw new Error("invalid_session");
@@ -100,7 +115,9 @@ export const VscodeEmbed = ({
         setMessage(
           data.provider === "mock"
             ? "模拟服务已连接；未启动云端编辑器。"
-            : "VS Code 已连接。",
+            : data.provider === "local-code-server"
+            ? "本地真实 code-server 已连接；请在编辑器内完成密码验证。"
+            : "OpenLabs 预览已返回；请在编辑器页面完成身份验证。",
         );
 
         if (refreshTimer !== undefined) {
@@ -114,7 +131,7 @@ export const VscodeEmbed = ({
       } catch {
         if (!cancelled) {
           setPreviewUrl(null);
-          setMessage("模拟服务暂不可用，请稍后重新打开此元素。");
+          setMessage("VS Code 服务暂不可用，请稍后重新打开此元素。");
         }
       }
     };
@@ -138,7 +155,12 @@ export const VscodeEmbed = ({
       {previewUrl ? (
         <iframe
           data-testid="vscode-preview-iframe"
-          title="VS Code 模拟预览"
+          title={
+            previewUrl.includes("127.0.0.1:8080") ||
+            previewUrl.includes("localhost:8080")
+              ? "本地 VS Code"
+              : "VS Code 预览"
+          }
           src={previewUrl}
           referrerPolicy="no-referrer"
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation allow-downloads"
