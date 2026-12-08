@@ -1,6 +1,14 @@
 const OPENLABS_API_BASE = "https://openlabs.live/api/builder-sandbox/v1";
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 10_000;
+const SANDBOX_START_TIMEOUT_MS = 30_000;
+const SANDBOX_POLL_INTERVAL_MS = 1_000;
+const CODE_SERVER_READY_TIMEOUT_MS = 25_000;
+const CODE_SERVER_VERSION = "4.146.0";
+// SHA-512 for the official Linux amd64 release asset, published by Coder's
+// code-server packaging repository.
+const CODE_SERVER_LINUX_AMD64_SHA512 =
+  "47b1aa10fb69504c4d95335c6e0eab3ea8ff174afb7c830f11026ce9bea87b0ba58a12266017598ae2a26d82966323473649b9bd5668e6e7ab97b6ab87508a46";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -76,22 +84,66 @@ const readBoundedResponse = async (response: Response): Promise<string> => {
   return new TextDecoder().decode(bytes);
 };
 
+const CODE_SERVER_INSTALL_COMMAND = `set -eu
+version=${CODE_SERVER_VERSION}
+sha512=${CODE_SERVER_LINUX_AMD64_SHA512}
+archive="$HOME/.cache/code-server-$version-linux-amd64.tar.gz"
+root="$HOME/.local/lib"
+binary="$root/code-server-$version-linux-amd64/bin/code-server"
+mkdir -p "$HOME/.cache" "$root"
+if [ ! -x "$binary" ] || ! "$binary" --version 2>/dev/null | head -n 1 | grep -q "^$version"; then
+  curl --fail --location --retry 2 --connect-timeout 10 --max-time 110 \\
+    "https://github.com/coder/code-server/releases/download/v$version/code-server-$version-linux-amd64.tar.gz" \\
+    --output "$archive"
+  printf '%s  %s\\n' "$sha512" "$archive" | sha512sum --check --status
+  tar -xzf "$archive" -C "$root"
+fi
+"$binary" --version 2>/dev/null | head -n 1 | grep -q "^$version"
+`;
+
+const CODE_SERVER_START_COMMAND = `set -eu
+version=${CODE_SERVER_VERSION}
+binary="$HOME/.local/lib/code-server-$version-linux-amd64/bin/code-server"
+test -x "$binary"
+if python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8080/", timeout=2)' >/dev/null 2>&1; then
+  echo code-server-already-ready
+  exit 0
+fi
+mkdir -p "$HOME/.local/state"
+exec "$binary" --bind-addr 0.0.0.0:8080 --auth none "$HOME" \\
+  >>"$HOME/.local/state/code-server-$version.log" 2>&1
+`;
+
+const CODE_SERVER_READY_COMMAND = `python3 -c 'import time, urllib.request
+deadline = time.monotonic() + ${CODE_SERVER_READY_TIMEOUT_MS / 1000}
+while time.monotonic() < deadline:
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8080/", timeout=2) as response:
+            if response.status < 400:
+                raise SystemExit(0)
+    except Exception:
+        time.sleep(1)
+raise SystemExit(1)'`;
+
 export type OpenLabsPreview = {
   url: string;
   port: 8080;
   expiresAt: string;
 };
 
+/**
+ * The interface intentionally exposes only the fixed lifecycle operations the
+ * product needs. There is no caller-selected command, port, or preview URL.
+ */
 export interface OpenLabsSessionClient {
-  getSandbox(): Promise<JsonRecord>;
+  getSandbox(): Promise<JsonRecord | null>;
+  startSandbox(): Promise<JsonRecord>;
+  installCodeServer(): Promise<void>;
+  startCodeServer(): Promise<void>;
+  waitForCodeServer(): Promise<void>;
   createCodeServerPreview(): Promise<JsonRecord>;
 }
 
-/**
- * Server-only OpenLabs REST client for the two calls needed to expose an
- * already-running code-server. It deliberately has no create, resume, exec,
- * stop, or caller-selected URL/command operation.
- */
 export class OpenLabsSandboxClient implements OpenLabsSessionClient {
   private readonly token: string;
   private readonly fetchImpl: typeof fetch;
@@ -110,19 +162,79 @@ export class OpenLabsSandboxClient implements OpenLabsSessionClient {
     this.fetchImpl = fetchImpl;
   }
 
-  async getSandbox(): Promise<JsonRecord> {
-    return this.request("GET", "/sandbox");
+  async getSandbox(): Promise<JsonRecord | null> {
+    return this.request("GET", "/sandbox", undefined, true);
+  }
+
+  async startSandbox(): Promise<JsonRecord> {
+    const result = await this.request("POST", "/sandbox");
+    if (!result) {
+      throw new Error("openlabs_unavailable");
+    }
+    return result;
+  }
+
+  async installCodeServer(): Promise<void> {
+    await this.executeFixedCommand(CODE_SERVER_INSTALL_COMMAND, {
+      timeout: 120,
+    });
+  }
+
+  async startCodeServer(): Promise<void> {
+    const result = await this.executeFixedCommand(CODE_SERVER_START_COMMAND, {
+      background: true,
+    });
+    if (
+      typeof result.pid !== "number" &&
+      typeof result.pid !== "string" &&
+      result.exitCode !== 0
+    ) {
+      throw new Error("openlabs_unavailable");
+    }
+  }
+
+  async waitForCodeServer(): Promise<void> {
+    await this.executeFixedCommand(CODE_SERVER_READY_COMMAND, { timeout: 30 });
   }
 
   async createCodeServerPreview(): Promise<JsonRecord> {
-    return this.request("POST", "/sandbox/preview", { port: 8080 });
+    const result = await this.request("POST", "/sandbox/preview", {
+      port: 8080,
+    });
+    if (!result) {
+      throw new Error("openlabs_unavailable");
+    }
+    return result;
+  }
+
+  private async executeFixedCommand(
+    command: string,
+    options: { timeout?: number; background?: boolean },
+  ): Promise<JsonRecord> {
+    const result = await this.request("POST", "/sandbox/exec", {
+      command,
+      ...options,
+    });
+    if (!result) {
+      throw new Error("openlabs_unavailable");
+    }
+    if (options.background) {
+      return result;
+    }
+    if (result.exitCode !== 0) {
+      throw new Error("openlabs_unavailable");
+    }
+    return result;
   }
 
   private async request(
     method: "GET" | "POST",
-    path: "/sandbox" | "/sandbox/preview",
-    body?: { port: 8080 },
-  ): Promise<JsonRecord> {
+    path: "/sandbox" | "/sandbox/exec" | "/sandbox/preview",
+    body?:
+      | { port: 8080 }
+      | { command: string; timeout?: number; background?: boolean },
+    allowNotFound = false,
+  ): Promise<JsonRecord | null> {
     try {
       const response = await this.fetchImpl(`${OPENLABS_API_BASE}${path}`, {
         method,
@@ -134,9 +246,24 @@ export class OpenLabsSandboxClient implements OpenLabsSessionClient {
         body: body ? JSON.stringify(body) : undefined,
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(
+          path === "/sandbox/exec" &&
+            body &&
+            "timeout" in body &&
+            typeof body.timeout === "number"
+            ? (body.timeout + 10) * 1_000
+            : REQUEST_TIMEOUT_MS,
+        ),
       });
 
+      if (allowNotFound && response.status === 404) {
+        return null;
+      }
+      if (path === "/sandbox" && response.status === 409) {
+        // The platform uses 409 while the account-scoped sandbox is changing
+        // state. Treat it as a transition and poll status.
+        return { sandbox: { state: "starting" } };
+      }
       if (!response.ok) {
         throw new Error("openlabs_unavailable");
       }
@@ -163,25 +290,122 @@ export class OpenLabsSandboxClient implements OpenLabsSessionClient {
   }
 }
 
+const sleep = (milliseconds: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+
+const getSandboxRecord = (value: JsonRecord | null): JsonRecord | null =>
+  value && isRecord(value.sandbox) ? value.sandbox : null;
+
+const isUnidentifiedTransition = (sandbox: JsonRecord): boolean =>
+  (sandbox.state === "starting" || sandbox.state === "creating") &&
+  typeof sandbox.createdAt !== "string";
+
+const hasExpectedIdentity = (
+  sandbox: JsonRecord,
+  expectedSandboxCreatedAt?: string,
+  allowUnpinnedSandbox = false,
+): boolean => {
+  const actualCreatedAt = timestampMicros(sandbox.createdAt);
+  if (!Number.isFinite(actualCreatedAt)) {
+    return false;
+  }
+  if (!expectedSandboxCreatedAt) {
+    return allowUnpinnedSandbox;
+  }
+  const expectedCreatedAt = timestampMicros(expectedSandboxCreatedAt);
+  return (
+    Number.isFinite(expectedCreatedAt) && actualCreatedAt === expectedCreatedAt
+  );
+};
+
 export const createOpenLabsSessionProvider = (
   client: OpenLabsSessionClient,
   expectedSandboxCreatedAt?: string,
+  lifecycleEnabled = false,
+  allowNewSandbox = false,
 ): import("./session-service").VscodeSessionProvider => {
   const openOrRefresh = async () => {
-    const status = await client.getSandbox();
-    if (!isRecord(status.sandbox) || status.sandbox.state !== "started") {
+    if (!lifecycleEnabled) {
       throw new Error("openlabs_unavailable");
     }
 
-    const actualCreatedAt = timestampMicros(status.sandbox.createdAt);
-    const expectedCreatedAt = timestampMicros(expectedSandboxCreatedAt);
+    let status = await client.getSandbox();
+    let sandbox = getSandboxRecord(status);
+
     if (
-      !Number.isFinite(expectedCreatedAt) ||
-      !Number.isFinite(actualCreatedAt) ||
-      actualCreatedAt !== expectedCreatedAt
+      sandbox &&
+      !isUnidentifiedTransition(sandbox) &&
+      !hasExpectedIdentity(
+        sandbox,
+        expectedSandboxCreatedAt,
+        allowNewSandbox && !expectedSandboxCreatedAt,
+      )
     ) {
       throw new Error("openlabs_unavailable");
     }
+
+    const state = sandbox?.state;
+    if (!sandbox && (!allowNewSandbox || expectedSandboxCreatedAt)) {
+      throw new Error("openlabs_unavailable");
+    }
+    if (!sandbox || state === "stopped") {
+      // This endpoint is scoped to the account's single sandbox; no machine ID
+      // or caller-controlled target is accepted.
+      await client.startSandbox();
+    } else if (
+      state !== "started" &&
+      state !== "starting" &&
+      state !== "creating"
+    ) {
+      throw new Error("openlabs_unavailable");
+    }
+
+    const deadline = Date.now() + SANDBOX_START_TIMEOUT_MS;
+    while (true) {
+      status = await client.getSandbox();
+      sandbox = getSandboxRecord(status);
+      if (!sandbox) {
+        if (Date.now() >= deadline) {
+          throw new Error("openlabs_unavailable");
+        }
+        await sleep(SANDBOX_POLL_INTERVAL_MS);
+        continue;
+      }
+      if (isUnidentifiedTransition(sandbox)) {
+        if (Date.now() >= deadline) {
+          throw new Error("openlabs_unavailable");
+        }
+        await sleep(SANDBOX_POLL_INTERVAL_MS);
+        continue;
+      }
+      if (
+        !hasExpectedIdentity(
+          sandbox,
+          expectedSandboxCreatedAt,
+          allowNewSandbox && !expectedSandboxCreatedAt,
+        )
+      ) {
+        throw new Error("openlabs_unavailable");
+      }
+      if (sandbox.state === "started") {
+        break;
+      }
+      if (
+        sandbox.state !== "starting" &&
+        sandbox.state !== "creating" &&
+        sandbox.state !== "stopped"
+      ) {
+        throw new Error("openlabs_unavailable");
+      }
+      if (Date.now() >= deadline) {
+        throw new Error("openlabs_unavailable");
+      }
+      await sleep(SANDBOX_POLL_INTERVAL_MS);
+    }
+
+    await client.installCodeServer();
+    await client.startCodeServer();
+    await client.waitForCodeServer();
 
     const preview = await client.createCodeServerPreview();
     const expiresAt =

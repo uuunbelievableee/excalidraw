@@ -73,5 +73,10 @@
   "framework": null,
   "buildCommand": "yarn build",
   "outputDirectory": "excalidraw-app/build",
-  "installCommand": "yarn install"
+  "installCommand": "yarn install",
+  "functions": {
+    "api/vscode/session.ts": {
+      "maxDuration": 270
+    }
+  }
 }

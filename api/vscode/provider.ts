@@ -35,6 +35,9 @@ export const getVscodeSessionProvider = (
   fetchImpl?: typeof fetch,
 ): VscodeSessionProvider => {
   const mode = environment.VSCODE_SESSION_PROVIDER ?? "mock";
+  const expectedSandboxCreatedAt =
+    environment.OPENLABS_EXPECTED_SANDBOX_CREATED_AT;
+  const allowNewSandbox = environment.OPENLABS_ALLOW_NEW_SANDBOX === "true";
 
   if (mode === "mock") {
     return mockVscodeSessionProvider;
@@ -51,15 +54,22 @@ export const getVscodeSessionProvider = (
   if (
     mode !== "openlabs" ||
     !environment.OPENLABS_TOKEN ||
-    !environment.OPENLABS_EXPECTED_SANDBOX_CREATED_AT
+    (!expectedSandboxCreatedAt && !allowNewSandbox) ||
+    environment.OPENLABS_SANDBOX_LIFECYCLE_ENABLED !== "true" ||
+    environment.OPENLABS_PREVIEW_WEBSOCKET_AUTH_CONFIRMED !== "true"
   ) {
     return unavailableProvider;
   }
 
   try {
+    // code-server uses --auth none only behind the OpenLabs signed preview
+    // capability. Keep the provider unavailable until the platform's HTTP and
+    // WebSocket authorization behavior has been verified end to end.
     return createOpenLabsSessionProvider(
       new OpenLabsSandboxClient(environment.OPENLABS_TOKEN, fetchImpl),
-      environment.OPENLABS_EXPECTED_SANDBOX_CREATED_AT,
+      expectedSandboxCreatedAt,
+      true,
+      allowNewSandbox,
     );
   } catch {
     return unavailableProvider;

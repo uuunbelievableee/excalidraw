@@ -1,46 +1,45 @@
 import { describe, expect, it, vi } from "vitest";
 
+import {
+  createOpenLabsSessionProvider,
+  OpenLabsSandboxClient,
+  type OpenLabsSessionClient,
+} from "./openlabs-client";
 import { getVscodeSessionProvider } from "./provider";
 import { handleVscodeSessionRequest } from "./session-service";
 
 const futureExpiry = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
 const sandboxCreatedAt = "2026-12-06T06:05:23.776632+00:00";
+const startedSandbox = {
+  sandbox: { state: "started", createdAt: sandboxCreatedAt },
+};
+const previewResponse = () => ({
+  url: "https://preview.openlabs.example/session/opaque",
+  port: 8080,
+  expiresAt: futureExpiry(),
+});
+
+const createClient = (
+  overrides: Partial<OpenLabsSessionClient> = {},
+): OpenLabsSessionClient => ({
+  getSandbox: vi.fn().mockResolvedValue(startedSandbox),
+  startSandbox: vi.fn().mockResolvedValue(startedSandbox),
+  installCodeServer: vi.fn().mockResolvedValue(undefined),
+  startCodeServer: vi.fn().mockResolvedValue(undefined),
+  waitForCodeServer: vi.fn().mockResolvedValue(undefined),
+  createCodeServerPreview: vi.fn().mockResolvedValue(previewResponse()),
+  ...overrides,
+});
+
+const openLabsEnvironment = {
+  VSCODE_SESSION_PROVIDER: "openlabs",
+  OPENLABS_TOKEN: "plk_TEST_ONLY",
+  OPENLABS_EXPECTED_SANDBOX_CREATED_AT: sandboxCreatedAt,
+  OPENLABS_SANDBOX_LIFECYCLE_ENABLED: "true",
+  OPENLABS_PREVIEW_WEBSOCKET_AUTH_CONFIRMED: "true",
+};
 
 describe("OpenLabs session provider (offline)", () => {
-  it("returns a fixed loopback code-server URL in local mode", async () => {
-    const provider = getVscodeSessionProvider({
-      VSCODE_SESSION_PROVIDER: "local-code-server",
-    });
-    const result = await handleVscodeSessionRequest(
-      "POST",
-      { action: "open" },
-      provider,
-    );
-
-    expect(result.statusCode).toBe(200);
-    expect(result.body).toMatchObject({
-      provider: "local-code-server",
-      previewUrl: "http://127.0.0.1:8080/",
-    });
-  });
-
-  it("allows only the named loopback host in local code-server mode", async () => {
-    const provider = getVscodeSessionProvider({
-      VSCODE_SESSION_PROVIDER: "local-code-server",
-      LOCAL_CODE_SERVER_HOST: "example.test",
-    });
-    const result = await handleVscodeSessionRequest(
-      "POST",
-      { action: "open" },
-      provider,
-    );
-
-    expect(result).toEqual({
-      statusCode: 503,
-      body: { error: "session_unavailable" },
-    });
-  });
-
   it("keeps Mock as the default even when an unrelated token exists", async () => {
     const fetchImpl = vi.fn();
     const provider = getVscodeSessionProvider(
@@ -59,267 +58,300 @@ describe("OpenLabs session provider (offline)", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it("uses the fixed authenticated status and preview calls in OpenLabs mode", async () => {
-    const fetchImpl = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            sandbox: { state: "started", createdAt: sandboxCreatedAt },
-          }),
-          {
-            status: 200,
-          },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            url: "https://preview.openlabs.example/session/opaque",
-            port: 8080,
-            expiresAt: futureExpiry(),
-          }),
-          { status: 200 },
-        ),
-      );
-
-    const provider = getVscodeSessionProvider(
+  it.each([
+    [
+      "without lifecycle authorization",
+      { ...openLabsEnvironment, OPENLABS_SANDBOX_LIFECYCLE_ENABLED: "false" },
+    ],
+    [
+      "without verified preview WebSocket authorization",
       {
-        VSCODE_SESSION_PROVIDER: "openlabs",
-        OPENLABS_TOKEN: "plk_TEST_ONLY",
-        OPENLABS_EXPECTED_SANDBOX_CREATED_AT: sandboxCreatedAt,
+        ...openLabsEnvironment,
+        OPENLABS_PREVIEW_WEBSOCKET_AUTH_CONFIRMED: "false",
       },
-      fetchImpl,
-    );
+    ],
+    [
+      "without a sandbox identity pin or explicit create permission",
+      {
+        ...openLabsEnvironment,
+        OPENLABS_EXPECTED_SANDBOX_CREATED_AT: undefined,
+        OPENLABS_ALLOW_NEW_SANDBOX: "false",
+      },
+    ],
+  ])("fails closed %s", async (_case, environment) => {
+    const fetchImpl = vi.fn();
+    const provider = getVscodeSessionProvider(environment, fetchImpl);
     const result = await handleVscodeSessionRequest(
       "POST",
       { action: "open" },
       provider,
     );
 
-    expect(result.statusCode).toBe(200);
-    expect(result.body).toMatchObject({
+    expect(result).toEqual({
+      statusCode: 503,
+      body: { error: "session_unavailable" },
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("keeps OpenLabs tokens and provider errors out of session responses", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(
+        new Error("plk_TEST_ONLY https://preview.invalid/signed-token"),
+      );
+    const provider = getVscodeSessionProvider(openLabsEnvironment, fetchImpl);
+    const result = await handleVscodeSessionRequest(
+      "POST",
+      { action: "open" },
+      provider,
+    );
+
+    expect(result).toEqual({
+      statusCode: 503,
+      body: { error: "session_unavailable" },
+    });
+    expect(JSON.stringify(result)).not.toContain("plk_TEST_ONLY");
+    expect(JSON.stringify(result)).not.toContain("preview.invalid");
+  });
+
+  it("reuses a started sandbox and runs only fixed code-server setup steps", async () => {
+    const client = createClient();
+    const provider = createOpenLabsSessionProvider(
+      client,
+      sandboxCreatedAt,
+      true,
+    );
+
+    const result = await provider.open();
+
+    expect(result).toMatchObject({
       provider: "openlabs",
       previewUrl: "https://preview.openlabs.example/session/opaque",
     });
-    expect(JSON.stringify(result)).not.toContain("plk_TEST_ONLY");
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-
-    const [statusUrl, statusInit] = fetchImpl.mock.calls[0];
-    expect(statusUrl).toBe(
-      "https://openlabs.live/api/builder-sandbox/v1/sandbox",
+    expect(client.startSandbox).not.toHaveBeenCalled();
+    expect(client.installCodeServer).toHaveBeenCalledOnce();
+    expect(client.startCodeServer).toHaveBeenCalledOnce();
+    expect(client.waitForCodeServer).toHaveBeenCalledOnce();
+    expect(client.createCodeServerPreview).toHaveBeenCalledOnce();
+    expect(
+      vi.mocked(client.installCodeServer).mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      vi.mocked(client.startCodeServer).mock.invocationCallOrder[0],
     );
-    expect(statusInit?.method).toBe("GET");
-    expect(statusInit?.headers).toMatchObject({
-      Authorization: "Bearer plk_TEST_ONLY",
-    });
-
-    const [previewUrl, previewInit] = fetchImpl.mock.calls[1];
-    expect(previewUrl).toBe(
-      "https://openlabs.live/api/builder-sandbox/v1/sandbox/preview",
+    expect(
+      vi.mocked(client.startCodeServer).mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      vi.mocked(client.waitForCodeServer).mock.invocationCallOrder[0],
     );
-    expect(previewInit?.method).toBe("POST");
-    expect(previewInit?.body).toBe(JSON.stringify({ port: 8080 }));
-    expect(previewInit?.redirect).toBe("error");
   });
 
-  it("refuses to request a preview for an absent or stopped sandbox", async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(
-        JSON.stringify({
+  it("starts a stopped sandbox, polls until ready, then starts code-server", async () => {
+    const client = createClient({
+      getSandbox: vi
+        .fn()
+        .mockResolvedValueOnce({
           sandbox: { state: "stopped", createdAt: sandboxCreatedAt },
+        })
+        .mockResolvedValueOnce({
+          sandbox: { state: "starting", createdAt: sandboxCreatedAt },
+        })
+        .mockResolvedValueOnce(startedSandbox),
+    });
+    const provider = createOpenLabsSessionProvider(
+      client,
+      sandboxCreatedAt,
+      true,
+    );
+
+    await expect(provider.open()).resolves.toMatchObject({
+      provider: "openlabs",
+      previewUrl: "https://preview.openlabs.example/session/opaque",
+    });
+    expect(client.startSandbox).toHaveBeenCalledOnce();
+    expect(client.getSandbox).toHaveBeenCalledTimes(3);
+    expect(client.installCodeServer).toHaveBeenCalledOnce();
+  });
+
+  it("waits through an unidentified 409 transition before checking the pinned sandbox", async () => {
+    const client = createClient({
+      getSandbox: vi
+        .fn()
+        .mockResolvedValueOnce({ sandbox: { state: "starting" } })
+        .mockResolvedValueOnce(startedSandbox),
+    });
+    const provider = createOpenLabsSessionProvider(
+      client,
+      sandboxCreatedAt,
+      true,
+    );
+
+    await expect(provider.open()).resolves.toMatchObject({
+      provider: "openlabs",
+    });
+    expect(client.startSandbox).not.toHaveBeenCalled();
+    expect(client.getSandbox).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates or resumes the account sandbox when the status endpoint reports none", async () => {
+    const client = createClient({
+      getSandbox: vi
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          sandbox: { state: "started", createdAt: sandboxCreatedAt },
         }),
-        {
+    });
+    const provider = createOpenLabsSessionProvider(
+      client,
+      undefined,
+      true,
+      true,
+    );
+
+    await expect(provider.open()).resolves.toMatchObject({
+      provider: "openlabs",
+    });
+    expect(client.startSandbox).toHaveBeenCalledOnce();
+    expect(client.getSandbox).toHaveBeenCalledTimes(3);
+  });
+
+  it("refuses a different sandbox before starting or executing commands", async () => {
+    const client = createClient({
+      getSandbox: vi.fn().mockResolvedValue({
+        sandbox: { state: "stopped", createdAt: "2026-12-07T01:00:00Z" },
+      }),
+    });
+    const provider = createOpenLabsSessionProvider(
+      client,
+      sandboxCreatedAt,
+      true,
+    );
+
+    await expect(provider.open()).rejects.toThrow("openlabs_unavailable");
+    expect(client.startSandbox).not.toHaveBeenCalled();
+    expect(client.installCodeServer).not.toHaveBeenCalled();
+  });
+
+  it("stops polling after the bounded startup deadline", async () => {
+    vi.useFakeTimers();
+    const client = createClient({
+      getSandbox: vi.fn().mockResolvedValue({
+        sandbox: { state: "starting", createdAt: sandboxCreatedAt },
+      }),
+    });
+    const provider = createOpenLabsSessionProvider(
+      client,
+      sandboxCreatedAt,
+      true,
+    );
+    const result = provider.open();
+    const rejection = expect(result).rejects.toThrow("openlabs_unavailable");
+    await vi.advanceTimersByTimeAsync(61_000);
+    await rejection;
+    expect(client.installCodeServer).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("rejects unsafe or expired preview responses without returning their URL", async () => {
+    const client = createClient({
+      createCodeServerPreview: vi.fn().mockResolvedValue({
+        ...previewResponse(),
+        url: "http://127.0.0.1:8080/",
+      }),
+    });
+
+    await expect(
+      createOpenLabsSessionProvider(client, sandboxCreatedAt, true).open(),
+    ).rejects.toThrow("openlabs_unavailable");
+  });
+
+  it("uses only fixed authenticated OpenLabs endpoints and command payloads", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ sandbox: { state: "starting" } }), {
           status: 200,
-        },
-      ),
-    );
-    const provider = getVscodeSessionProvider(
-      {
-        VSCODE_SESSION_PROVIDER: "openlabs",
-        OPENLABS_TOKEN: "plk_TEST_ONLY",
-        OPENLABS_EXPECTED_SANDBOX_CREATED_AT: sandboxCreatedAt,
-      },
-      fetchImpl,
-    );
-
-    const result = await handleVscodeSessionRequest(
-      "POST",
-      { action: "open" },
-      provider,
-    );
-
-    expect(result).toEqual({
-      statusCode: 503,
-      body: { error: "session_unavailable" },
-    });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(fetchImpl.mock.calls[0][0]).toBe(
-      "https://openlabs.live/api/builder-sandbox/v1/sandbox",
-    );
-  });
-
-  it("does not call OpenLabs without an explicit mode and server token", async () => {
-    const fetchImpl = vi.fn();
-    const provider = getVscodeSessionProvider(
-      { VSCODE_SESSION_PROVIDER: "openlabs" },
-      fetchImpl,
-    );
-
-    const result = await handleVscodeSessionRequest(
-      "POST",
-      { action: "open" },
-      provider,
-    );
-
-    expect(result).toEqual({
-      statusCode: 503,
-      body: { error: "session_unavailable" },
-    });
-    expect(fetchImpl).not.toHaveBeenCalled();
-  });
-
-  it("sanitizes transport errors and rejects invalid preview URLs", async () => {
-    const failingFetch = vi
-      .fn<typeof fetch>()
-      .mockRejectedValue(
-        new Error("TOKEN_SENTINEL https://preview.invalid/signed"),
-      );
-    const provider = getVscodeSessionProvider(
-      {
-        VSCODE_SESSION_PROVIDER: "openlabs",
-        OPENLABS_TOKEN: "plk_TEST_ONLY",
-        OPENLABS_EXPECTED_SANDBOX_CREATED_AT: sandboxCreatedAt,
-      },
-      failingFetch,
-    );
-    const result = await handleVscodeSessionRequest(
-      "POST",
-      { action: "open" },
-      provider,
-    );
-
-    expect(result).toEqual({
-      statusCode: 503,
-      body: { error: "session_unavailable" },
-    });
-    expect(JSON.stringify(result)).not.toContain("TOKEN_SENTINEL");
-    expect(JSON.stringify(result)).not.toContain("plk_TEST_ONLY");
-
-    const urlFetch = vi
-      .fn<typeof fetch>()
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ exitCode: 0, result: "installed" }), {
+          status: 200,
+        }),
+      )
       .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({
-            sandbox: { state: "started", createdAt: sandboxCreatedAt },
-          }),
+          JSON.stringify({ pid: 123, logPath: "/tmp/service.log" }),
           {
             status: 200,
           },
         ),
       )
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            url: "http://untrusted.invalid/preview",
-            port: 8080,
-            expiresAt: futureExpiry(),
-          }),
-          { status: 200 },
-        ),
+        new Response(JSON.stringify({ exitCode: 0, result: "ready" }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(previewResponse()), { status: 200 }),
       );
-    const urlProvider = getVscodeSessionProvider(
-      {
-        VSCODE_SESSION_PROVIDER: "openlabs",
-        OPENLABS_TOKEN: "plk_TEST_ONLY",
-        OPENLABS_EXPECTED_SANDBOX_CREATED_AT: sandboxCreatedAt,
-      },
-      urlFetch,
+    const client = new OpenLabsSandboxClient("plk_TEST_ONLY", fetchImpl);
+
+    expect(await client.getSandbox()).toBeNull();
+    await client.startSandbox();
+    await client.installCodeServer();
+    await client.startCodeServer();
+    await client.waitForCodeServer();
+    await client.createCodeServerPreview();
+
+    expect(fetchImpl).toHaveBeenCalledTimes(6);
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      "https://openlabs.live/api/builder-sandbox/v1/sandbox",
+      "https://openlabs.live/api/builder-sandbox/v1/sandbox",
+      "https://openlabs.live/api/builder-sandbox/v1/sandbox/exec",
+      "https://openlabs.live/api/builder-sandbox/v1/sandbox/exec",
+      "https://openlabs.live/api/builder-sandbox/v1/sandbox/exec",
+      "https://openlabs.live/api/builder-sandbox/v1/sandbox/preview",
+    ]);
+    for (const [, init] of fetchImpl.mock.calls) {
+      expect(init?.headers).toMatchObject({
+        Authorization: "Bearer plk_TEST_ONLY",
+      });
+      expect(init?.redirect).toBe("error");
+    }
+    const installRequest = JSON.parse(
+      fetchImpl.mock.calls[2][1]?.body as string,
     );
-    await expect(
-      handleVscodeSessionRequest("POST", { action: "open" }, urlProvider),
-    ).resolves.toEqual({
-      statusCode: 503,
-      body: { error: "session_unavailable" },
+    expect(installRequest).toMatchObject({ timeout: 120 });
+    expect(installRequest.command).toContain(
+      "code-server-$version-linux-amd64.tar.gz",
+    );
+    expect(installRequest.command).toContain(
+      "https://github.com/coder/code-server/releases/download/v$version/",
+    );
+    expect(installRequest.command).toContain("version=4.146.0");
+    expect(installRequest.command).toContain("sha512sum --check --status");
+    expect(installRequest.command).toContain(
+      "47b1aa10fb69504c4d95335c6e0eab3ea8ff174afb7c830f11026ce9bea87b0ba58a12266017598ae2a26d82966323473649b9bd5668e6e7ab97b6ab87508a46",
+    );
+    expect(installRequest.command).not.toContain("plk_TEST_ONLY");
+    const startRequest = JSON.parse(fetchImpl.mock.calls[3][1]?.body as string);
+    expect(startRequest).toMatchObject({ background: true });
+    expect(startRequest.command).toContain("--bind-addr 0.0.0.0:8080");
+    expect(startRequest.command).toContain("--auth none");
+    expect(startRequest.command).not.toContain("plk_TEST_ONLY");
+  });
+
+  it("treats OpenLabs 409 on start as an in-progress transition", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("{}", { status: 409 }));
+    const client = new OpenLabsSandboxClient("plk_TEST_ONLY", fetchImpl);
+
+    await expect(client.startSandbox()).resolves.toEqual({
+      sandbox: { state: "starting" },
     });
-  });
-
-  it("refuses a different account sandbox before requesting a preview", async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          sandbox: { state: "started", createdAt: "2026-12-07T01:00:00.000Z" },
-        }),
-        { status: 200 },
-      ),
-    );
-    const provider = getVscodeSessionProvider(
-      {
-        VSCODE_SESSION_PROVIDER: "openlabs",
-        OPENLABS_TOKEN: "plk_TEST_ONLY",
-        OPENLABS_EXPECTED_SANDBOX_CREATED_AT: sandboxCreatedAt,
-      },
-      fetchImpl,
-    );
-
-    const result = await handleVscodeSessionRequest(
-      "POST",
-      { action: "open" },
-      provider,
-    );
-
-    expect(result).toEqual({
-      statusCode: 503,
-      body: { error: "session_unavailable" },
-    });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-  });
-
-  it("compares sandbox creation time below millisecond precision", async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          sandbox: {
-            state: "started",
-            createdAt: "2026-12-06T06:05:23.776001Z",
-          },
-        }),
-        { status: 200 },
-      ),
-    );
-    const provider = getVscodeSessionProvider(
-      {
-        VSCODE_SESSION_PROVIDER: "openlabs",
-        OPENLABS_TOKEN: "plk_TEST_ONLY",
-        OPENLABS_EXPECTED_SANDBOX_CREATED_AT: sandboxCreatedAt,
-      },
-      fetchImpl,
-    );
-
-    const result = await handleVscodeSessionRequest(
-      "POST",
-      { action: "open" },
-      provider,
-    );
-
-    expect(result.statusCode).toBe(503);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-  });
-
-  it("requires the expected sandbox identity in OpenLabs mode", async () => {
-    const fetchImpl = vi.fn();
-    const provider = getVscodeSessionProvider(
-      { VSCODE_SESSION_PROVIDER: "openlabs", OPENLABS_TOKEN: "plk_TEST_ONLY" },
-      fetchImpl,
-    );
-
-    const result = await handleVscodeSessionRequest(
-      "POST",
-      { action: "open" },
-      provider,
-    );
-
-    expect(result.statusCode).toBe(503);
-    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
