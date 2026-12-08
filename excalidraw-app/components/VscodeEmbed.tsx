@@ -39,7 +39,7 @@ const resolvePreviewUrl = (
       ownerWindow.location.protocol === "http:" &&
       url.protocol === "http:" &&
       (url.hostname === "127.0.0.1" || url.hostname === "localhost") &&
-      url.port === "8080";
+      (url.port === "8080" || url.port === "3001");
 
     if (
       (url.protocol !== "https:" &&
@@ -116,7 +116,7 @@ export const VscodeEmbed = ({
           data.provider === "mock"
             ? "模拟服务已连接；未启动云端编辑器。"
             : data.provider === "local-code-server"
-            ? "本地真实 code-server 已连接；请在编辑器内完成密码验证。"
+            ? "本地认证网关已连接；请依次完成网关与 code-server 的密码验证。"
             : "OpenLabs 预览已返回；请在编辑器页面完成身份验证。",
         );
 
@@ -157,7 +157,9 @@ export const VscodeEmbed = ({
           data-testid="vscode-preview-iframe"
           title={
             previewUrl.includes("127.0.0.1:8080") ||
-            previewUrl.includes("localhost:8080")
+            previewUrl.includes("localhost:8080") ||
+            previewUrl.includes("127.0.0.1:3001") ||
+            previewUrl.includes("localhost:3001")
               ? "本地 VS Code"
               : "VS Code 预览"
           }

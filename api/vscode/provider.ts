@@ -20,10 +20,13 @@ const LOCAL_PREVIEW_TTL_MS = 60 * 60 * 1000;
 
 const createLocalCodeServerProvider = (
   hostname: "127.0.0.1" | "localhost",
+  gatewayEnabled: boolean,
 ): VscodeSessionProvider => {
   const createSession = async () => ({
     provider: "local-code-server" as const,
-    previewUrl: `http://${hostname}:8080/`,
+    previewUrl: gatewayEnabled
+      ? `http://${hostname}:3001/`
+      : `http://${hostname}:8080/`,
     expiresAt: new Date(Date.now() + LOCAL_PREVIEW_TTL_MS).toISOString(),
   });
 
@@ -48,7 +51,10 @@ export const getVscodeSessionProvider = (
     if (hostname !== "127.0.0.1" && hostname !== "localhost") {
       return unavailableProvider;
     }
-    return createLocalCodeServerProvider(hostname);
+    return createLocalCodeServerProvider(
+      hostname,
+      environment.LOCAL_VSCODE_GATEWAY_ENABLED === "true",
+    );
   }
 
   if (

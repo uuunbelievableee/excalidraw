@@ -34,6 +34,28 @@ describe("mock VS Code session API", () => {
     );
   });
 
+  it("accepts the loopback local authenticated gateway origin", async () => {
+    const provider: VscodeSessionProvider = {
+      open: vi.fn().mockResolvedValue({
+        provider: "local-code-server",
+        previewUrl: "http://127.0.0.1:3001/",
+        expiresAt: futureExpiry(),
+      }),
+      refresh: vi.fn(),
+    };
+
+    await expect(
+      handleVscodeSessionRequest("POST", { action: "open" }, provider),
+    ).resolves.toMatchObject({
+      statusCode: 200,
+      body: {
+        status: "ready",
+        provider: "local-code-server",
+        previewUrl: "http://127.0.0.1:3001/",
+      },
+    });
+  });
+
   it.each([
     null,
     [],

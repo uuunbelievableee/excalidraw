@@ -242,7 +242,11 @@ export default defineConfig(({ mode }) => {
     "VSCODE_SESSION_PROVIDER",
     "OPENLABS_TOKEN",
     "LOCAL_CODE_SERVER_HOST",
+    "LOCAL_VSCODE_GATEWAY_ENABLED",
   ]);
+  const localVscodeGatewayEnabled =
+    envVars.LOCAL_VSCODE_GATEWAY_ENABLED === "true" ||
+    process.env.LOCAL_VSCODE_GATEWAY_ENABLED === "true";
   // mermaid (+ its many deps & per-diagram chunks) is lazy-loaded and large,
   // so we don't precache it (the app caches it once the TTD dialog is opened,
   // see `cacheMermaidChunks`). Populated at build time by `lazyChunksPlugin`.
@@ -251,8 +255,11 @@ export default defineConfig(({ mode }) => {
   return {
     server: {
       port: Number(envVars.VITE_APP_PORT || 3000),
+      ...(localVscodeGatewayEnabled
+        ? { host: "127.0.0.1", strictPort: true }
+        : {}),
       // open the browser
-      open: true,
+      open: !localVscodeGatewayEnabled,
     },
     // We need to specify the envDir since now there are no
     //more located in parallel with the vite.config.ts file but in parent dir
@@ -383,6 +390,9 @@ export default defineConfig(({ mode }) => {
         OPENLABS_TOKEN: envVars.OPENLABS_TOKEN ?? process.env.OPENLABS_TOKEN,
         LOCAL_CODE_SERVER_HOST:
           envVars.LOCAL_CODE_SERVER_HOST ?? process.env.LOCAL_CODE_SERVER_HOST,
+        LOCAL_VSCODE_GATEWAY_ENABLED: localVscodeGatewayEnabled
+          ? "true"
+          : undefined,
       }),
       Sitemap({
         hostname: "https://excalidraw.com",

@@ -49,7 +49,7 @@ const isSafeLocalCodeServerPreviewUrl = (value: unknown): value is string => {
     return (
       url.protocol === "http:" &&
       (url.hostname === "127.0.0.1" || url.hostname === "localhost") &&
-      url.port === "8080" &&
+      (url.port === "8080" || url.port === "3001") &&
       !url.username &&
       !url.password
     );
