@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+type SessionAction = "open" | "refresh";
+
 type SessionResponse = {
   status: "ready";
   provider: "mock" | "openlabs" | "local-code-server";
@@ -45,6 +47,7 @@ const resolvePreviewUrl = (
       (url.protocol !== "https:" &&
         !isSameOriginLocalPreview &&
         !isLocalCodeServer) ||
+      (provider === "openlabs" && url.origin === ownerWindow.location.origin) ||
       url.username ||
       url.password
     ) {
@@ -68,6 +71,12 @@ export const VscodeEmbed = ({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [message, setMessage] = useState("正在连接 VS Code 服务…");
 
+  const [accessRequired, setAccessRequired] = useState(false);
+  const [canOpen, setCanOpen] = useState(false);
+  const [attempt, setAttempt] = useState<{ action: SessionAction } | null>(
+    null,
+  );
+
   useEffect(() => {
     const ownerWindow = rootRef.current?.ownerDocument.defaultView;
     if (!ownerWindow) {
@@ -78,7 +87,9 @@ export const VscodeEmbed = ({
     let cancelled = false;
     let refreshTimer: number | undefined;
 
-    const requestSession = async (action: "open" | "refresh") => {
+    const requestSession = async (action: SessionAction) => {
+      setAccessRequired(false);
+      setCanOpen(false);
       try {
         const endpoint = ownerWindow.document.createElement("a");
         endpoint.href = sessionEndpoint;
@@ -88,12 +99,22 @@ export const VscodeEmbed = ({
 
         const response = await ownerWindow.fetch(endpoint.href, {
           method: "POST",
+          credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action }),
         });
+        if (response.status === 401 && !cancelled) {
+          setPreviewUrl(null);
+          setAccessRequired(true);
+          setMessage("请先授权编辑器访问。");
+          return;
+        }
         const data: unknown = await response.json();
 
         if (!response.ok || !isSessionResponse(data)) {
+          if (response.status === 503 && action === "refresh" && !cancelled) {
+            setCanOpen(true);
+          }
           throw new Error("session_unavailable");
         }
 
@@ -103,7 +124,11 @@ export const VscodeEmbed = ({
           data.provider,
         );
         const expiresAt = Date.parse(data.expiresAt);
-        if (!resolvedUrl || !Number.isFinite(expiresAt)) {
+        if (
+          !resolvedUrl ||
+          !Number.isFinite(expiresAt) ||
+          expiresAt <= Date.now()
+        ) {
           throw new Error("invalid_session");
         }
 
@@ -123,7 +148,8 @@ export const VscodeEmbed = ({
         if (refreshTimer !== undefined) {
           ownerWindow.clearTimeout(refreshTimer);
         }
-        const refreshIn = Math.max(0, expiresAt - Date.now() - 30_000);
+        const remaining = expiresAt - Date.now();
+        const refreshIn = Math.max(remaining / 2, remaining - 30_000);
         refreshTimer = ownerWindow.setTimeout(
           () => void requestSession("refresh"),
           refreshIn,
@@ -136,7 +162,7 @@ export const VscodeEmbed = ({
       }
     };
 
-    void requestSession("open");
+    void requestSession(attempt?.action ?? "refresh");
 
     return () => {
       cancelled = true;
@@ -144,7 +170,7 @@ export const VscodeEmbed = ({
         ownerWindow.clearTimeout(refreshTimer);
       }
     };
-  }, [elementId, sessionEndpoint]);
+  }, [attempt, elementId, sessionEndpoint]);
 
   return (
     <div
@@ -172,6 +198,31 @@ export const VscodeEmbed = ({
       ) : (
         <div role="status" style={{ padding: 16, font: "14px sans-serif" }}>
           {message}
+          {accessRequired && (
+            <div>
+              <a
+                href="/api/vscode/session?access=1"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                打开访问授权
+              </a>{" "}
+              <button
+                type="button"
+                onClick={() => setAttempt({ action: "refresh" })}
+              >
+                重新连接
+              </button>
+            </div>
+          )}
+          {canOpen && (
+            <button
+              type="button"
+              onClick={() => setAttempt({ action: "open" })}
+            >
+              启动并连接编辑器
+            </button>
+          )}
         </div>
       )}
       <span

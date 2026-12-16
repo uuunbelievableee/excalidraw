@@ -115,7 +115,7 @@ describe("OpenLabs session provider (offline)", () => {
     expect(JSON.stringify(result)).not.toContain("preview.invalid");
   });
 
-  it("reuses a started sandbox and runs only fixed code-server setup steps", async () => {
+  it("reuses an installed editor on the pinned started sandbox", async () => {
     const client = createClient();
     const provider = createOpenLabsSessionProvider(
       client,
@@ -130,15 +130,10 @@ describe("OpenLabs session provider (offline)", () => {
       previewUrl: "https://preview.openlabs.example/session/opaque",
     });
     expect(client.startSandbox).not.toHaveBeenCalled();
-    expect(client.installCodeServer).toHaveBeenCalledOnce();
+    expect(client.installCodeServer).not.toHaveBeenCalled();
     expect(client.startCodeServer).toHaveBeenCalledOnce();
     expect(client.waitForCodeServer).toHaveBeenCalledOnce();
     expect(client.createCodeServerPreview).toHaveBeenCalledOnce();
-    expect(
-      vi.mocked(client.installCodeServer).mock.invocationCallOrder[0],
-    ).toBeLessThan(
-      vi.mocked(client.startCodeServer).mock.invocationCallOrder[0],
-    );
     expect(
       vi.mocked(client.startCodeServer).mock.invocationCallOrder[0],
     ).toBeLessThan(
@@ -170,7 +165,7 @@ describe("OpenLabs session provider (offline)", () => {
     });
     expect(client.startSandbox).toHaveBeenCalledOnce();
     expect(client.getSandbox).toHaveBeenCalledTimes(3);
-    expect(client.installCodeServer).toHaveBeenCalledOnce();
+    expect(client.installCodeServer).not.toHaveBeenCalled();
   });
 
   it("waits through an unidentified 409 transition before checking the pinned sandbox", async () => {
@@ -252,6 +247,65 @@ describe("OpenLabs session provider (offline)", () => {
     await rejection;
     expect(client.installCodeServer).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it("refreshes the fixed preview using only GET status and POST preview", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(startedSandbox))
+      .mockResolvedValueOnce(Response.json(previewResponse()));
+
+    await expect(
+      getVscodeSessionProvider(openLabsEnvironment, fetchImpl).refresh(),
+    ).resolves.toMatchObject({ provider: "openlabs" });
+    expect(
+      fetchImpl.mock.calls.map(([url, init]) => [
+        new URL(String(url)).pathname,
+        init?.method,
+        init?.body,
+      ]),
+    ).toEqual([
+      ["/api/builder-sandbox/v1/sandbox", "GET", undefined],
+      ["/api/builder-sandbox/v1/sandbox/preview", "POST", '{"port":8080}'],
+    ]);
+  });
+
+  it.each([
+    ["absent", null],
+    ["stopped", { sandbox: { state: "stopped", createdAt: sandboxCreatedAt } }],
+    [
+      "starting",
+      { sandbox: { state: "starting", createdAt: sandboxCreatedAt } },
+    ],
+    ["unidentified", { sandbox: { state: "started" } }],
+    [
+      "other",
+      { sandbox: { state: "started", createdAt: "2026-12-08T00:00:00Z" } },
+    ],
+  ])(
+    "refuses refresh when the sandbox is %s without any upstream writes",
+    async (_name, state) => {
+      const client = createClient({
+        getSandbox: vi.fn().mockResolvedValue(state),
+      });
+      await expect(
+        createOpenLabsSessionProvider(client, sandboxCreatedAt, true).refresh(),
+      ).rejects.toThrow("openlabs_unavailable");
+      expect(client.getSandbox).toHaveBeenCalledOnce();
+      expect(client.startSandbox).not.toHaveBeenCalled();
+      expect(client.installCodeServer).not.toHaveBeenCalled();
+      expect(client.startCodeServer).not.toHaveBeenCalled();
+      expect(client.waitForCodeServer).not.toHaveBeenCalled();
+      expect(client.createCodeServerPreview).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses refresh without a configured identity pin", async () => {
+    const client = createClient();
+    await expect(
+      createOpenLabsSessionProvider(client, undefined, true, true).refresh(),
+    ).rejects.toThrow("openlabs_unavailable");
+    expect(client.getSandbox).not.toHaveBeenCalled();
   });
 
   it("rejects unsafe or expired preview responses without returning their URL", async () => {

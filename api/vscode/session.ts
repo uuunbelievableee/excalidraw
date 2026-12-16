@@ -1,8 +1,15 @@
+import {
+  createSessionAccess,
+  editorAccessGrantedPage,
+  editorAccessPage,
+} from "./session-access";
 import { handleVscodeSessionRequest } from "./session-service";
 import { getVscodeSessionProvider } from "./provider";
 
 type ApiRequest = {
   method?: string;
+  headers?: Record<string, string | string[] | undefined>;
+  query?: Record<string, string | string[] | undefined>;
   body?: unknown;
 };
 
@@ -10,16 +17,77 @@ type ApiResponse = {
   setHeader(name: string, value: string): void;
   status(code: number): ApiResponse;
   json(value: unknown): void;
+  send(value: string): void;
 };
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+
+  const env = process.env;
+  const realSandbox = env.VSCODE_SESSION_PROVIDER === "openlabs";
+  const gated =
+    realSandbox ||
+    env.VSCODE_SESSION_ACCESS_KEY !== undefined ||
+    env.VSCODE_SESSION_ORIGIN !== undefined;
+  const accessPage = req.query?.access === "1";
+  if (gated) {
+    const access = createSessionAccess(env);
+    if (
+      !access ||
+      (realSandbox &&
+        (!env.OPENLABS_EXPECTED_SANDBOX_CREATED_AT ||
+          env.OPENLABS_ALLOW_NEW_SANDBOX === "true"))
+    ) {
+      return res.status(503).json({ error: "session_unavailable" });
+    }
+    if (
+      !access.permitsHost(req.headers?.host) ||
+      (req.method === "POST" && !access.permitsOrigin(req.headers?.origin))
+    ) {
+      return res.status(403).json({ error: "access_denied" });
+    }
+    if (accessPage && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "POST") {
+        if (!isContentType(req, "application/x-www-form-urlencoded")) {
+          return res.status(415).json({ error: "invalid_request" });
+        }
+        const cookie = access.authenticate(req.body);
+        if (!cookie) {
+          return res.status(401).json({ error: "access_required" });
+        }
+        res.setHeader("Set-Cookie", cookie);
+      }
+      res.setHeader("Referrer-Policy", "same-origin");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      );
+      return res
+        .status(200)
+        .send(
+          req.method === "GET" ? editorAccessPage : editorAccessGrantedPage,
+        );
+    }
+    if (req.method === "POST") {
+      if (!access.hasSession(req.headers?.cookie)) {
+        return res.status(401).json({ error: "access_required" });
+      }
+      if (!isContentType(req, "application/json")) {
+        return res.status(415).json({ error: "invalid_request" });
+      }
+    }
+  }
+  if (req.query?.access !== undefined) {
+    return res.status(404).json({ error: "invalid_request" });
+  }
 
   const result = await handleVscodeSessionRequest(
     req.method,
     req.body,
-    getVscodeSessionProvider(process.env),
+    getVscodeSessionProvider(env),
   );
 
   if (result.statusCode === 405) {
@@ -28,3 +96,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
   return res.status(result.statusCode).json(result.body);
 }
+
+const isContentType = (req: ApiRequest, expected: string) => {
+  const type = req.headers?.["content-type"];
+  return (
+    typeof type === "string" &&
+    type.split(";")[0].trim().toLowerCase() === expected
+  );
+};

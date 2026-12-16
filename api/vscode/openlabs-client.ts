@@ -329,7 +329,29 @@ export const createOpenLabsSessionProvider = (
   lifecycleEnabled = false,
   allowNewSandbox = false,
 ): import("./session-service").VscodeSessionProvider => {
-  const openOrRefresh = async () => {
+  const issuePreview = async () => {
+    const preview = await client.createCodeServerPreview();
+    const expiresAt =
+      typeof preview.expiresAt === "string"
+        ? Date.parse(preview.expiresAt)
+        : NaN;
+    if (
+      preview.port !== 8080 ||
+      !isSafePreviewUrl(preview.url) ||
+      !Number.isFinite(expiresAt) ||
+      expiresAt <= Date.now()
+    ) {
+      throw new Error("openlabs_unavailable");
+    }
+
+    return {
+      provider: "openlabs" as const,
+      previewUrl: preview.url,
+      expiresAt: new Date(expiresAt).toISOString(),
+    };
+  };
+
+  const open = async () => {
     if (!lifecycleEnabled) {
       throw new Error("openlabs_unavailable");
     }
@@ -408,33 +430,29 @@ export const createOpenLabsSessionProvider = (
       await sleep(SANDBOX_POLL_INTERVAL_MS);
     }
 
-    await client.installCodeServer();
+    if (!expectedSandboxCreatedAt) {
+      await client.installCodeServer();
+    }
     await client.startCodeServer();
     await client.waitForCodeServer();
 
-    const preview = await client.createCodeServerPreview();
-    const expiresAt =
-      typeof preview.expiresAt === "string"
-        ? Date.parse(preview.expiresAt)
-        : NaN;
+    return issuePreview();
+  };
+
+  const refresh = async () => {
+    if (!lifecycleEnabled || !expectedSandboxCreatedAt) {
+      throw new Error("openlabs_unavailable");
+    }
+    const sandbox = getSandboxRecord(await client.getSandbox());
     if (
-      preview.port !== 8080 ||
-      !isSafePreviewUrl(preview.url) ||
-      !Number.isFinite(expiresAt) ||
-      expiresAt <= Date.now()
+      !sandbox ||
+      sandbox.state !== "started" ||
+      !hasExpectedIdentity(sandbox, expectedSandboxCreatedAt)
     ) {
       throw new Error("openlabs_unavailable");
     }
-
-    return {
-      provider: "openlabs" as const,
-      previewUrl: preview.url,
-      expiresAt: new Date(expiresAt).toISOString(),
-    };
+    return issuePreview();
   };
 
-  return {
-    open: openOrRefresh,
-    refresh: openOrRefresh,
-  };
+  return { open, refresh };
 };

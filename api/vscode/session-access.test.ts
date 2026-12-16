@@ -1,0 +1,195 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import handler from "./session";
+
+const origin = "https://project-preview.example";
+const key = "19".repeat(32);
+const createdAt = "2026-12-14T18:35:59.828644+00:00";
+const env = {
+  VSCODE_SESSION_ORIGIN: origin,
+  VSCODE_SESSION_ACCESS_KEY: key,
+  VSCODE_SESSION_PROVIDER: "openlabs",
+  OPENLABS_TOKEN: "plk_OFFLINE_ONLY",
+  OPENLABS_EXPECTED_SANDBOX_CREATED_AT: createdAt,
+  OPENLABS_SANDBOX_LIFECYCLE_ENABLED: "true",
+  OPENLABS_CODE_SERVER_AUTH_ENABLED: "true",
+  OPENLABS_ALLOW_NEW_SANDBOX: "false",
+};
+
+const fetchMock = vi.fn<typeof fetch>();
+const request = async (
+  overrides: Partial<Parameters<typeof handler>[0]> = {},
+  headers: Record<string, string | undefined> = {},
+) => {
+  const responseHeaders = new Map<string, string>();
+  const res = {
+    setHeader: (name: string, value: string) =>
+      responseHeaders.set(name, value),
+    status: vi.fn().mockReturnThis(),
+    send: vi.fn(),
+    json: vi.fn(),
+  };
+  await handler(
+    {
+      method: "POST",
+      body: { action: "refresh" },
+      ...overrides,
+      headers: {
+        host: new URL(origin).host,
+        origin,
+        "content-type": "application/json",
+        ...headers,
+      },
+    },
+    res,
+  );
+  return {
+    status: res.status.mock.lastCall?.[0],
+    body: res.json.mock.lastCall?.[0] ?? res.send.mock.lastCall?.[0],
+    headers: responseHeaders,
+  };
+};
+
+const login = (accessKey = key, headers = {}) =>
+  request(
+    { query: { access: "1" }, body: { accessKey } },
+    { "content-type": "application/x-www-form-urlencoded", ...headers },
+  );
+
+const sessionCookie = async () => {
+  const response = await login();
+  expect(response.status).toBe(200);
+  const cookie = response.headers.get("Set-Cookie")!;
+  expect(cookie).toMatch(
+    /; Path=\/; Max-Age=3600; Secure; HttpOnly; SameSite=Strict$/,
+  );
+  expect(cookie).not.toContain(key);
+  expect(response.body).not.toContain(key);
+  return cookie.split(";")[0];
+};
+
+beforeEach(() => {
+  for (const [name, value] of Object.entries(env)) {
+    vi.stubEnv(name, value);
+  }
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe("deployed editor session access", () => {
+  it("fails closed for an incomplete gate, no pin or an enabled create flag", async () => {
+    vi.stubEnv("VSCODE_SESSION_ACCESS_KEY", undefined);
+    expect((await request()).status).toBe(503);
+    vi.stubEnv("VSCODE_SESSION_ACCESS_KEY", key);
+    vi.stubEnv("OPENLABS_EXPECTED_SANDBOX_CREATED_AT", undefined);
+    expect((await request()).status).toBe(503);
+    vi.stubEnv("OPENLABS_EXPECTED_SANDBOX_CREATED_AT", createdAt);
+    vi.stubEnv("OPENLABS_ALLOW_NEW_SANDBOX", "true");
+    expect((await request()).status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("serves only the access form on GET and rejects wrong passwords and origins", async () => {
+    const form = await request({ method: "GET", query: { access: "1" } });
+    expect(form.status).toBe(200);
+    expect(form.body).toContain('type="password"');
+    expect(form.headers.get("Content-Security-Policy")).toContain(
+      "frame-ancestors 'none'",
+    );
+    expect(form.headers.get("Cache-Control")).toBe("no-store");
+    expect((await login("ef".repeat(32))).status).toBe(401);
+    expect((await login(key, { origin: "https://other.example" })).status).toBe(
+      403,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects anonymous calls, tampered cookies, cross-origin JSON and forged forwarded hosts", async () => {
+    expect((await request({ body: { action: "open" } })).status).toBe(401);
+    expect((await request()).status).toBe(401);
+    const cookie = await sessionCookie();
+    expect((await request({}, { cookie: cookie + "x" })).status).toBe(401);
+    expect((await request({}, { cookie: `${cookie}; ${cookie}` })).status).toBe(
+      401,
+    );
+    expect((await request({}, { cookie, origin: "null" })).status).toBe(403);
+    expect((await request({}, { cookie, origin: undefined })).status).toBe(403);
+    expect(
+      (
+        await request(
+          {},
+          {
+            cookie,
+            host: "other.example",
+            "x-forwarded-host": new URL(origin).host,
+          },
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (await request({}, { cookie, "content-type": "text/plain" })).status,
+    ).toBe(415);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("expires cookies and invalidates them after key rotation", async () => {
+    vi.useFakeTimers();
+    const cookie = await sessionCookie();
+    vi.stubEnv("VSCODE_SESSION_ACCESS_KEY", "ee".repeat(32));
+    expect((await request({}, { cookie })).status).toBe(401);
+    vi.stubEnv("VSCODE_SESSION_ACCESS_KEY", key);
+    vi.advanceTimersByTime(3600_000);
+    expect((await request({}, { cookie })).status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns only a preview to an authorized caller and skips setup on refresh", async () => {
+    const cookie = await sessionCookie();
+    const preview = "https://preview.example/synthetic-preview";
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({ sandbox: { state: "started", createdAt } }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          url: preview,
+          port: 8080,
+          expiresAt: new Date(Date.now() + 60000).toISOString(),
+        }),
+      );
+    const result = await request({}, { cookie });
+    expect(result.status).toBe(200);
+    expect(result.headers.get("Cache-Control")).toBe("no-store");
+    expect(result.body).toMatchObject({ status: "ready", previewUrl: preview });
+    expect(JSON.stringify(result.body)).not.toContain(env.OPENLABS_TOKEN);
+    expect(JSON.stringify(result.body)).not.toContain(key);
+    expect(
+      fetchMock.mock.calls.map(([url, options]) => [
+        new URL(String(url)).pathname,
+        options?.method,
+      ]),
+    ).toEqual([
+      ["/api/builder-sandbox/v1/sandbox", "GET"],
+      ["/api/builder-sandbox/v1/sandbox/preview", "POST"],
+    ]);
+  });
+
+  it("supports a protected mock Preview with no OpenLabs token", async () => {
+    vi.stubEnv("VSCODE_SESSION_PROVIDER", "mock");
+    vi.stubEnv("OPENLABS_TOKEN", undefined);
+    expect((await request()).status).toBe(401);
+    const cookie = await sessionCookie();
+    expect((await request({}, { cookie })).body).toMatchObject({
+      provider: "mock",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.stubEnv("VSCODE_SESSION_ORIGIN", undefined);
+    vi.stubEnv("VSCODE_SESSION_ACCESS_KEY", undefined);
+    expect((await request()).body).toMatchObject({ provider: "mock" });
+  });
+});
