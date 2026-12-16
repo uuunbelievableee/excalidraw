@@ -1,0 +1,59 @@
+{
+  "overall": "partial_pass_not_final_acceptance",
+  "baseline": "c2611544",
+  "testedSourceCommit": "8bad3da2",
+  "pythonPATH": {
+    "result": "passed",
+    "interpreter": "/home/daytona/.venvs/py/bin/python3",
+    "version": "3.12.15",
+    "manualActivation": false,
+    "freshIntegratedTerminal": true,
+    "firstConfirmedOutputAtUTC": "2026-12-16T16:35:27.667000+00:00",
+    "durationSeconds": null
+  },
+  "hello": {
+    "result": "passed_save_and_run_observed",
+    "content": "print(\"hello\")",
+    "output": "hello",
+    "fileOperation": "updated_existing_known_test_file",
+    "backendFileHashChecked": false,
+    "durationSeconds": null,
+    "notes": "Actual command output retained in editor. Save/run observed in archived screenshot after stop. Transcript source in evidence/hello.py is a transcription, not a downloaded cloud backup."
+  },
+  "cold": {
+    "result": "failed_including_login_wait",
+    "atLeastSeconds": 57.175,
+    "challengeSeconds": 0.632,
+    "comparableCompletionSeconds": null,
+    "notes": "Prepared incognito session later replaced by user switching to old normal browser session; no valid cold completion measurement."
+  },
+  "warm": {
+    "result": "not_run"
+  },
+  "dragResize": {
+    "result": "partial",
+    "dragGeometryChanged": true,
+    "dragSeconds": 1.028,
+    "resize": "not_run",
+    "notes": "Drag was observed on incognito login frame. Live usable editor after transform not verified."
+  },
+  "ctrlC": {
+    "result": "not_run"
+  },
+  "refreshPersistence": {
+    "result": "not_run"
+  },
+  "stop": {
+    "result": "passed_GET_confirmed",
+    "confirmedAtUTC": "2026-12-16T16:36:35.713257+00:00",
+    "runtimeUsageIncreaseSeconds": 598,
+    "stopPOSTCount": 1,
+    "initiator": "watchdog; explicit agent stop was not issued before cutoff"
+  },
+  "communicationAndAuthenticationChanges": false,
+  "lifecycleScope": "one_existing_resume_one_stop_no_create_no_delete",
+  "screenshots": [
+    "evidence/screenshots.json"
+  ],
+  "nextMinimalAcceptance": "complete one uninterrupted single-window warm timing, resizing, Ctrl+C and refresh under a separate explicit budget; preserve cold result until measured anew"
+}

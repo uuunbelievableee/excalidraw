@@ -1,0 +1,260 @@
+{
+  "classification": "allowlisted_metadata_not_raw_responses",
+  "experimentStartedAtUTC": "2026-12-16T16:26:30.009250+00:00",
+  "businessCutoffAtUTC": "2026-12-16T16:36:30.009250+00:00",
+  "stopConfirmedAtUTC": "2026-12-16T16:36:35.713257+00:00",
+  "budgetSeconds": 900,
+  "runtimeUsageIncreaseSeconds": 598,
+  "resumePOSTCount": 1,
+  "stopPOSTCount": 1,
+  "deletePOSTOrDELETECount": 0,
+  "controllerAccepted": false,
+  "stoppedGETConfirmed": true,
+  "oldRecoveryMarkerUnchanged": true,
+  "stopInitiator": "existing_watchdog_at_business_cutoff; controller_also_confirmed_GET",
+  "events": [
+    {
+      "atUTC": "2026-12-16T16:26:30.032131+00:00",
+      "event": "request_intent",
+      "method": "GET",
+      "path": "/sandbox"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:31.111769+00:00",
+      "event": "response",
+      "method": "GET",
+      "path": "/sandbox",
+      "httpStatus": 200,
+      "state": "stopped"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:31.117764+00:00",
+      "event": "request_intent",
+      "method": "GET",
+      "path": "/sandbox"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:32.008429+00:00",
+      "event": "response",
+      "method": "GET",
+      "path": "/sandbox",
+      "httpStatus": 200,
+      "state": "stopped"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:32.009166+00:00",
+      "event": "request_intent",
+      "method": "POST",
+      "path": "/sandbox"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:34.375006+00:00",
+      "event": "response",
+      "method": "POST",
+      "path": "/sandbox",
+      "httpStatus": 200,
+      "state": "starting"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:37.378210+00:00",
+      "event": "request_intent",
+      "method": "GET",
+      "path": "/sandbox"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:38.593191+00:00",
+      "event": "response",
+      "method": "GET",
+      "path": "/sandbox",
+      "httpStatus": 200,
+      "state": "started"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:38.594112+00:00",
+      "event": "request_intent",
+      "method": "POST",
+      "path": "/sandbox/exec"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:40.018496+00:00",
+      "event": "response",
+      "method": "POST",
+      "path": "/sandbox/exec",
+      "httpStatus": 200
+    },
+    {
+      "atUTC": "2026-12-16T16:26:40.019991+00:00",
+      "event": "request_intent",
+      "method": "POST",
+      "path": "/sandbox/exec"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:41.297693+00:00",
+      "event": "response",
+      "method": "POST",
+      "path": "/sandbox/exec",
+      "httpStatus": 200
+    },
+    {
+      "atUTC": "2026-12-16T16:26:41.298526+00:00",
+      "event": "request_intent",
+      "method": "POST",
+      "path": "/sandbox/exec"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:48.017828+00:00",
+      "event": "response",
+      "method": "POST",
+      "path": "/sandbox/exec",
+      "httpStatus": 200
+    },
+    {
+      "atUTC": "2026-12-16T16:26:48.021064+00:00",
+      "event": "request_intent",
+      "method": "POST",
+      "path": "/sandbox/exec"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:49.968545+00:00",
+      "event": "response",
+      "method": "POST",
+      "path": "/sandbox/exec",
+      "httpStatus": 200
+    },
+    {
+      "atUTC": "2026-12-16T16:26:49.969225+00:00",
+      "event": "request_intent",
+      "method": "POST",
+      "path": "/sandbox/exec"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:51.927926+00:00",
+      "event": "response",
+      "method": "POST",
+      "path": "/sandbox/exec",
+      "httpStatus": 200
+    },
+    {
+      "atUTC": "2026-12-16T16:26:51.929185+00:00",
+      "event": "request_intent",
+      "method": "POST",
+      "path": "/sandbox/exec"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:53.479169+00:00",
+      "event": "response",
+      "method": "POST",
+      "path": "/sandbox/exec",
+      "httpStatus": 200
+    },
+    {
+      "atUTC": "2026-12-16T16:26:53.480800+00:00",
+      "event": "terminal_path_repair_verified"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:53.487392+00:00",
+      "event": "request_intent",
+      "method": "POST",
+      "path": "/sandbox/exec"
+    },
+    {
+      "atUTC": "2026-12-16T16:26:54.801184+00:00",
+      "event": "response",
+      "method": "POST",
+      "path": "/sandbox/exec",
+      "httpStatus": 200
+    },
+    {
+      "atUTC": "2026-12-16T16:36:30.459110+00:00",
+      "event": "watchdog_deadline_reached"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:30.461566+00:00",
+      "event": "request_intent",
+      "method": "GET",
+      "path": "/sandbox"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:30.478328+00:00",
+      "event": "experiment_halted",
+      "reason": "business_deadline"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:30.482395+00:00",
+      "event": "request_intent",
+      "method": "GET",
+      "path": "/sandbox"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:31.464781+00:00",
+      "event": "response",
+      "method": "GET",
+      "path": "/sandbox",
+      "httpStatus": 200,
+      "state": "started"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:31.465469+00:00",
+      "event": "request_intent",
+      "method": "POST",
+      "path": "/sandbox/stop"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:31.574229+00:00",
+      "event": "response",
+      "method": "GET",
+      "path": "/sandbox",
+      "httpStatus": 200,
+      "state": "started"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:32.732857+00:00",
+      "event": "response",
+      "method": "POST",
+      "path": "/sandbox/stop",
+      "httpStatus": 200,
+      "state": "stopped"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:33.577766+00:00",
+      "event": "request_intent",
+      "method": "GET",
+      "path": "/sandbox"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:34.553154+00:00",
+      "event": "response",
+      "method": "GET",
+      "path": "/sandbox",
+      "httpStatus": 200,
+      "state": "stopped"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:34.554661+00:00",
+      "event": "new_sandbox_stopped"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:34.736696+00:00",
+      "event": "request_intent",
+      "method": "GET",
+      "path": "/sandbox"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:35.712975+00:00",
+      "event": "response",
+      "method": "GET",
+      "path": "/sandbox",
+      "httpStatus": 200,
+      "state": "stopped"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:35.713796+00:00",
+      "event": "new_sandbox_stopped"
+    },
+    {
+      "atUTC": "2026-12-16T16:36:35.714230+00:00",
+      "event": "old_marker_final_check",
+      "unchanged": true
+    }
+  ]
+}

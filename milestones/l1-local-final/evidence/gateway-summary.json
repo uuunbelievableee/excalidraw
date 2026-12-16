@@ -1,0 +1,61 @@
+{
+  "classification": "allowlisted_metadata_only",
+  "events": [
+    {
+      "time": "2026-12-16T16:26:59.237Z",
+      "event": "preview_verified"
+    },
+    {
+      "time": "2026-12-16T16:26:59.244Z",
+      "event": "process_start",
+      "sourceSHA256": "129d75ad67fcadc1d9467f3329cdd8e18cd0563ba3600a2ee679715d54d4ea6e"
+    },
+    {
+      "time": "2026-12-16T16:33:03.889Z",
+      "event": "ws_handshake_started"
+    },
+    {
+      "time": "2026-12-16T16:33:04.920Z",
+      "event": "ws_handshake_accepted",
+      "status": 101
+    },
+    {
+      "time": "2026-12-16T16:33:08.491Z",
+      "event": "ws_handshake_started"
+    },
+    {
+      "time": "2026-12-16T16:33:09.150Z",
+      "event": "ws_handshake_accepted",
+      "status": 101
+    },
+    {
+      "time": "2026-12-16T16:36:32.599Z",
+      "event": "ws_upstream_closed",
+      "durationMs": 204107
+    },
+    {
+      "time": "2026-12-16T16:36:32.600Z",
+      "event": "ws_client_closed",
+      "durationMs": 204109
+    },
+    {
+      "time": "2026-12-16T16:36:32.602Z",
+      "event": "ws_handshake_started"
+    },
+    {
+      "time": "2026-12-16T16:36:32.646Z",
+      "event": "ws_upstream_closed",
+      "durationMs": 208757
+    },
+    {
+      "time": "2026-12-16T16:36:32.647Z",
+      "event": "ws_client_closed",
+      "durationMs": 208758
+    },
+    {
+      "time": "2026-12-16T16:36:35.832Z",
+      "event": "ws_handshake_rejected",
+      "status": 400
+    }
+  ]
+}
