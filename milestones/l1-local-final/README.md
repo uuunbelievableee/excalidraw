@@ -1,9 +1,13 @@
 # AI Builder L1 本地最终验收（本轮结束，部分通过）
 
-基线：`milestone/l1-local-e2e-20261216` / `c2611544`。
+课程成功基线：`milestone/l1-local-e2e-20261216` / `c2611544`。
+当前开发基线：`b0361bdd`（本轮部分验收及停机记录）。
 分支：`acceptance/l1-local-final-20261217`。
-最终结果见 [实际验收报告](RESULTS.md) 和 [结构化结果](results.json)。
+最新结果见 [25 分钟补测报告](FOLLOWUP-20261217.md)。 原始作业的逐项状态见 [课程验收清单](COURSE-CHECKLIST.md)。原部分验收见 [实际验收报告](RESULTS.md) 和 [结构化结果](results.json)。
 以下保留本轮准备及原定验收方法；未完成项目没有改写为通过。
+
+下一轮任务见 [下一轮验收与部署任务书](NEXT-ROUND.md)。本轮已结束；未启动沙箱，
+没有新增云端实验授权或预算。
 
 ## 本地准备结果
 

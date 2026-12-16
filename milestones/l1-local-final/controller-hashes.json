@@ -14,5 +14,12 @@
     "beforeSHA256": "9a54a8acf61f2841b2f674f925c920d26e6243817c810d38970a750574aeafef",
     "afterSHA256": "92ea2c410b82d63c3e2277754a98feae7b17f94573c1d8c06a59f57ba684a0d8",
     "change": "share the same current-run STOP claim with the existing controller and watchdog"
+  },
+  "budgetFollowup": {
+    "path": "scripts/openlabs-rebuild/ws_experiment.py",
+    "beforeSHA256": "8774efa00aa14bbd9f5d82c5e36089a718f7b34d37c9bc619c83ce88fae983b6",
+    "afterSHA256": "b84cb5beec9778b79f9c7feb570bcb1987cf8be58b8a81bd6c74247ba82a962b",
+    "budgetSeconds": 1500,
+    "shutdownReserveSeconds": 300
   }
 }

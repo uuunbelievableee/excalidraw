@@ -1,0 +1,65 @@
+--- a/scripts/openlabs-rebuild/ws_experiment.py
++++ b/scripts/openlabs-rebuild/ws_experiment.py
+@@ -88,7 +88,7 @@
+  for n in ('gateway.pid','gateway.owned','gateway.ready','gateway.sha256'):(GEN/n).unlink(missing_ok=True)
+  return {'stopped':True,'oldPid':pid}
+
+-def prepare():
++def prepare(budget=900):
+  os.umask(0o077)
+  check_whiteboard_port()
+  run=e.HERE/'runs'/('ws-'+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+os.urandom(4).hex());run.mkdir(mode=0o700)
+@@ -104,16 +104,17 @@
+  files={str(e.ROOT.parent/n):sha(e.ROOT.parent/n) for n in DEPLOY['manifest']['files']}
+  files[str(Path(__file__).resolve())]=sha(Path(__file__))
+  files[str(e.ROOT/'scripts/openlabs-rebuild/terminal_python_path.py')]=sha(e.ROOT/'scripts/openlabs-rebuild/terminal_python_path.py')
+- e.atomic(run/'prepared.json',{'expectedCreatedAt':EXPECTED,'files':files,'gatewayPath':str(GATEWAY),'gatewaySHA256':sha(GATEWAY),'entryPath':str(START),'oldGateway':stopped,'originalMarker':e.marker_info(),'budgetSeconds':900,'cloudRequests':0,'deadlinePolicy':'fixed once immediately before first official GET after hidden input','remoteFiles':e.load(PREVIOUS/'transferred-hashes.json'),'deliveryPublicSHA256':sha(secret/'public.pem')})
+- command=Path('/private/tmp/openlabs-resume-session/WebSocket-Experiment.command')
++ e.atomic(run/'prepared.json',{'expectedCreatedAt':EXPECTED,'files':files,'gatewayPath':str(GATEWAY),'gatewaySHA256':sha(GATEWAY),'entryPath':str(START),'oldGateway':stopped,'originalMarker':e.marker_info(),'budgetSeconds':budget,'cloudRequests':0,'deadlinePolicy':'fixed once immediately before first official GET after hidden input','remoteFiles':e.load(PREVIOUS/'transferred-hashes.json'),'deliveryPublicSHA256':sha(secret/'public.pem')})
++ entry_name = 'WebSocket-Experiment.command' if budget == 900 else 'Acceptance-' + run.name + '.command'
++ command=Path('/private/tmp/openlabs-resume-session') / entry_name
+  command.write_text('#!/bin/zsh\nset +x\nprintf "\\033]0;C - OpenLabs WebSocket 实验\\007"\n'+shlex.quote(sys.executable)+' -B '+shlex.quote(str(Path(__file__).resolve()))+' --run '+shlex.quote(str(run))+'\n')
+  command.chmod(0o700)
+  print(json.dumps({'run':str(run),'entry':str(command),'gatewayPath':str(GATEWAY),'gatewaySHA256':sha(GATEWAY),'oldGateway':stopped,'cloudRequests':0}))
+
+-def begin_budget(run):
++def begin_budget(run, budget=900):
+  if (run/'state.json').exists():raise e.Halt('budget_already_started')
+  wall=time.time();mono=time.monotonic()
+- state={'newCreatedAt':EXPECTED,'newIdentityVerified':False,'budgetSeconds':900,'startedAtUnix':wall,'cleanupAtUnix':wall+600,'deadlineUnix':wall+900,'startedAtMonotonic':mono,'cleanupAtMonotonic':mono+600,'deadlineMonotonic':mono+900,'episode':'resume1','createAllowed':False,'deleteAllowed':False}
++ state={'newCreatedAt':EXPECTED,'newIdentityVerified':False,'budgetSeconds':budget,'startedAtUnix':wall,'cleanupAtUnix':wall+budget-300,'deadlineUnix':wall+budget,'startedAtMonotonic':mono,'cleanupAtMonotonic':mono+budget-300,'deadlineMonotonic':mono+budget,'episode':'resume1','createAllowed':False,'deleteAllowed':False}
+  e.atomic(run/'state.json',state);return state
+
+ def apply_terminal_python_path(api):
+@@ -241,18 +242,20 @@
+    if sha(Path(p))!=h:raise e.Halt('prepared_source_drift')
+   if listeners(3001):raise e.Halt('old_gateway_still_present')
+   check_whiteboard_port()
+-  print('唯一沙箱：'+EXPECTED+'。15分钟从首次官方查询开始，10分钟进入停机收尾，预留5分钟人工处理；固定截止不延长。',flush=True)
++  budget = prepared['budgetSeconds']
++  if budget not in (900, 1500):raise e.Halt('unsupported_budget')
++  print(f'唯一沙箱：{EXPECTED}。{budget//60}分钟从首次官方查询开始，第{budget//60-5}分钟进入停机收尾，预留5分钟。',flush=True)
+   token=getpass.getpass('Lab Token（隐藏输入）：')
+   password=getpass.getpass('本地网关密码（隐藏，沿用原密码，至少16字符）：')
+   if not token.startswith('plk_') or any(c.isspace() for c in token) or len(password)<16:raise e.Halt('credential_format_no_request')
+-  state=begin_budget(run);api=ResumeOnlyAPI(token,run);accepted=False
++  state=begin_budget(run,budget);api=ResumeOnlyAPI(token,run);accepted=False
+   e.journal(run,'experiment_started',originalMarker=prepared['originalMarker'],expectedCreatedAt=EXPECTED,deadlineUnix=state['deadlineUnix'])
+   try:
+    status,body=api.call('GET','/sandbox');b=e.identity(body)
+    if status!=200 or b.get('createdAt')!=EXPECTED:raise e.Halt('identity_unverified')
+    state['newIdentityVerified']=True;e.atomic(run/'state.json',state)
+    quota=body.get('usage',{})
+-   if type(quota.get('usedSeconds')) is not int or type(quota.get('limitSeconds')) is not int or quota['limitSeconds']-quota['usedSeconds']<900:raise e.Halt('quota_insufficient')
++   if type(quota.get('usedSeconds')) is not int or type(quota.get('limitSeconds')) is not int or quota['limitSeconds']-quota['usedSeconds']<budget:raise e.Halt('quota_insufficient')
+    e.journal(run,'identity_and_quota_verified',state=b.get('state'),quota=quota)
+    child=subprocess.Popen([sys.executable,'-B',str(e.HERE/'execute_rebuild.py'),'--watchdog',str(run)],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True,env={k:os.environ[k] for k in ('PATH','HOME','LANG','USER') if k in os.environ})
+    child.stdin.write((token+'\n').encode());child.stdin.close()
+@@ -278,6 +281,7 @@
+
+ if __name__=='__main__':
+  if sys.argv[1:]==['--prepare']:prepare()
++ elif sys.argv[1:]==['--prepare','25']:prepare(1500)
+  elif len(sys.argv)==3 and sys.argv[1]=='--run':main(Path(sys.argv[2]))
+  elif len(sys.argv)==4 and sys.argv[1]=='--gateway-terminal':gateway_terminal(Path(sys.argv[2]),Path(sys.argv[3]))
+  else:raise SystemExit('Use --prepare / --run RUN / --gateway-terminal PIPE RUN')

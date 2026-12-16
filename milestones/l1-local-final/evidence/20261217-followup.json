@@ -1,0 +1,33 @@
+{
+  "run": "ws-20261216T173137Z-505ba333",
+  "privateEvidenceDirectory": "scripts/openlabs-rebuild/runs/ws-20261216T173137Z-505ba333/private-evidence",
+  "sha256": {
+    "geometry-before.png": "f04133d72bb481801918e2c0016295e4a8537d8f135cc2c8a08820b015241263",
+    "geometry-resize.png": "380eed51bef9b7df15995605331bb1c160d99bfd94650b58905e0afdec486e6e",
+    "geometry-drag.png": "651441370be0c245772f6f2084108553ffb8d1635ab703d1d32c9cb9ae3884c8",
+    "signal-stopped.png": "42f3ce89e463c74662e24ee97d22f8ca4a6f1cf1e16034e16893e909f74432b1",
+    "refresh-file-output.png": "7abc3bc5ad0ff74a2d5e69edfd7f21c6b737fe5d465ea23c07a5377ac74bd9d9",
+    "warm-echo-final.png": "44df85c9b5b3ec64fd82a110ffa3e2cea47558b08b341851076d8920080d2bbe",
+    "board-restored.png": "5f5c8b0adb605991f4956546ebd93e7f795e444185bdc756134aa0fd35133912",
+    "warm-timing.json": "0e2c95d9931a4585ff441b1f558d3f42739ff053b49e6e9d450d1750dd5c1743"
+  },
+  "runtime": {
+    "startedAtUnix": 1797442330.532005,
+    "cleanupAtUnix": 1797443530.532005,
+    "deadlineUnix": 1797443830.532005,
+    "gatewaySHA256": "129d75ad67fcadc1d9467f3329cdd8e18cd0563ba3600a2ee679715d54d4ea6e",
+    "stopHTTP": 200,
+    "stopAtUTC": "2026-12-16T17:46:06.209480+00:00",
+    "confirmGETHTTP": 200,
+    "confirmState": "stopped",
+    "confirmAtUTC": "2026-12-16T17:46:09.008598+00:00",
+    "quotaDeltaSeconds": 832
+  },
+  "warmObservedElapsedMs": {
+    "frame": 1096,
+    "workbench": 5111,
+    "shell": 17657,
+    "snapshotEnd": 20985
+  },
+  "helloFileSHA256BeforeAndAfterRefresh": "b80792336156c7b0f7fe02eeef24610d2d52a10d1810397744471d1dc5738180"
+}
