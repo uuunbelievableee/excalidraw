@@ -1,0 +1,30 @@
+{
+  "milestone": "l1-local-e2e-manual-core-20261216",
+  "branch": "experiment/local-auth-gateway-code-server",
+  "parentCommit": "ca330f0084302973b131be332f1c387ebe89a12c",
+  "validatedGatewaySHA256": "129d75ad67fcadc1d9467f3329cdd8e18cd0563ba3600a2ee679715d54d4ea6e",
+  "sourceHashes": {
+    "api/vscode/openlabs-client.ts": "84db56baf2b2095024b1e7772d197c41cd04ff8b81dea5fadc417fd7f66a271f",
+    "api/vscode/provider.ts": "35886316c19f6ac4f7a62095af26a2951d06d3b267a28c05c000dd38d1069ca6",
+    "api/vscode/openlabs-provider.test.ts": "08b8599266d3936935faa932b8ba641e7b503a0739fcdb5f638f6a9717a55d6d",
+    "excalidraw-app/vite.config.mts": "55efd564b79862e60757ed59b0649def8eb8a18820d2365fc3058e1ea486e5fb",
+    "scripts/openlabs-local-vscode-gateway.mjs": "129d75ad67fcadc1d9467f3329cdd8e18cd0563ba3600a2ee679715d54d4ea6e",
+    "scripts/openlabs_runtime.py": "ee7a0cbb4ca64a933ffc84344b8ef6bf5086e990b2411e95cdb9d05fe2bf03e3",
+    "scripts/openlabs_sandbox.py": "1e723e079af6618a9d631d96d07dd32b618ec9c32ff3aca679f6178a9c926183",
+    "scripts/openlabs-gateway-offline-test.cjs": "99d774a3ef3b1c7326623f03651a07e8cfd8f369165900c134f67b5a9bce3d6d",
+    "scripts/openlabs_runtime_test.py": "00efd49974867bdc0a0f3ceaa7ff0df1e18dcc2c7cd4fbd9893fa8298e09d0ef",
+    "scripts/openlabs-rebuild/cloud_init.py": "756c58260065041432e291898041f967450b29f75aa698a0342efa41b2613ff8",
+    "scripts/openlabs-rebuild/entry-hashes.json": "285298dc6d423fb6c9645d970acadc798787d69739cc2a2852e142c1fdd254af",
+    "scripts/openlabs-rebuild/test_cloud_init.py": "b416599e2f517ada218787eb30a7b0a503541f7f936557145a6d9825bbd1e56e",
+    "scripts/openlabs-rebuild/test_gateway_origin.cjs": "9e58ec4e90c9276714af5b21d77cd47c34017169e7c257c9f300aed22a29fc17",
+    "scripts/openlabs-rebuild/test_gateway_phase.cjs": "b67b7f0bc8cc6b0c843d85b08205832e2318a009eb27504f902fe9392813f0f1",
+    "scripts/openlabs-rebuild/test_resource_loading_offline.cjs": "646926f95a26ef9b45b5dff3e8c689b885e30477bbe22e5a4155451b3f7e52df"
+  },
+  "activeABCScriptHashes": {
+    "start.sh": "db3ed3128644870902f7691407df8b0d8651e36095f6257e65628f34d88bfe19",
+    "status.sh": "6be03deaa9d8ad5c9dddd75d0ea8a467d0699750f39da58ea04c9d79a7a0e97c",
+    "stop.sh": "cf9be0df4790fbb2bbcd0de4a57b697f7b920f4f74e2c68d50314693f3b3be0a"
+  },
+  "sourceOfABCCopies": "../engineering/scripts (outside this Git repository)",
+  "communicationSourceChangedByArchival": false
+}

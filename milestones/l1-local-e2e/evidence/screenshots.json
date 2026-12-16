@@ -1,0 +1,24 @@
+[
+  {
+    "id": "python-path-failure.png",
+    "capturedAtCST": "2026-12-16 23.40.37",
+    "sha256": "5a507c4f5658ae9abe9160c1c2a441e8e1c9af67f62144285f49ec5225112326",
+    "bytes": 92123,
+    "visuallyInspected": true,
+    "observation": "python3 is absent from the default integrated terminal PATH",
+    "gitImageIncluded": false,
+    "privacyReason": "Original image includes an ephemeral sandbox hostname; stored in ignored private local evidence only.",
+    "localArchiveRelativePath": "scripts/openlabs-rebuild/runs/ws-20261216T153351Z-9343cbb2/private-evidence/python-path-failure.png"
+  },
+  {
+    "id": "whiteboard-python-success.png",
+    "capturedAtCST": "2026-12-16 23.43.51",
+    "sha256": "78595c15a7d0e5e0912f863a4d709dc6d0012bd741a23edcd34b39327efd9fb5",
+    "bytes": 520260,
+    "visuallyInspected": true,
+    "observation": "saved hello.py, activated /home/daytona/.venvs/py, Python 3.12.15 and actual hello output inside the whiteboard",
+    "gitImageIncluded": false,
+    "privacyReason": "Original image includes an ephemeral sandbox hostname; stored in ignored private local evidence only.",
+    "localArchiveRelativePath": "scripts/openlabs-rebuild/runs/ws-20261216T153351Z-9343cbb2/private-evidence/whiteboard-python-success.png"
+  }
+]

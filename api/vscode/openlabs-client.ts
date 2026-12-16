@@ -105,12 +105,16 @@ const CODE_SERVER_START_COMMAND = `set -eu
 version=${CODE_SERVER_VERSION}
 binary="$HOME/.local/lib/code-server-$version-linux-amd64/bin/code-server"
 test -x "$binary"
-if python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8080/", timeout=2)' >/dev/null 2>&1; then
-  echo code-server-already-ready
+if python3 -c 'import urllib.request; r=urllib.request.urlopen("http://127.0.0.1:8080/login", timeout=2); body=r.read(1048576).decode("utf-8", "ignore").lower(); raise SystemExit(0 if r.status == 200 and "<title>code-server login</title>" in body else 1)' >/dev/null 2>&1; then
+  echo code-server-password-login-ready
   exit 0
 fi
+if python3 -c 'import socket; s=socket.socket(); s.settimeout(1); result=s.connect_ex(("127.0.0.1", 8080)); s.close(); raise SystemExit(0 if result == 0 else 1)' >/dev/null 2>&1; then
+  echo code-server-port-in-use-auth-not-verified >&2
+  exit 1
+fi
 mkdir -p "$HOME/.local/state"
-exec "$binary" --bind-addr 0.0.0.0:8080 --auth none "$HOME" \\
+exec "$binary" --bind-addr 0.0.0.0:8080 --auth password "$HOME" \\
   >>"$HOME/.local/state/code-server-$version.log" 2>&1
 `;
 
@@ -118,8 +122,9 @@ const CODE_SERVER_READY_COMMAND = `python3 -c 'import time, urllib.request
 deadline = time.monotonic() + ${CODE_SERVER_READY_TIMEOUT_MS / 1000}
 while time.monotonic() < deadline:
     try:
-        with urllib.request.urlopen("http://127.0.0.1:8080/", timeout=2) as response:
-            if response.status < 400:
+        with urllib.request.urlopen("http://127.0.0.1:8080/login", timeout=2) as response:
+            body = response.read(1048576).decode("utf-8", "ignore").lower()
+            if response.status == 200 and "<title>code-server login</title>" in body:
                 raise SystemExit(0)
     except Exception:
         time.sleep(1)

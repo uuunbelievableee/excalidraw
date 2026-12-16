@@ -27,3 +27,15 @@ dev-dist
 html
 meta*.json
 .claude
+
+# Local OpenLabs state and one-off recovery experiments are not release sources.
+__pycache__/
+*.py[cod]
+/scripts/openlabs-rebuild/*
+!/scripts/openlabs-rebuild/README.md
+!/scripts/openlabs-rebuild/cloud_init.py
+!/scripts/openlabs-rebuild/entry-hashes.json
+!/scripts/openlabs-rebuild/test_cloud_init.py
+!/scripts/openlabs-rebuild/test_gateway_origin.cjs
+!/scripts/openlabs-rebuild/test_gateway_phase.cjs
+!/scripts/openlabs-rebuild/test_resource_loading_offline.cjs

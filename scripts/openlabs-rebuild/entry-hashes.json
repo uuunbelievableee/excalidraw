@@ -1,0 +1,12 @@
+{
+  "amd64": {
+    "bin/code-server": "0f2fff5dd3ad998e0259665be361cf0ac7ffa1aa0b0b10d2b2f50e0d32785212",
+    "lib/node": "568c51430d6597b3d379f6b886082abe7e05cef0bbf9fda2f34ddcf0f8c8154d",
+    "out/node/cli.js": "df74379a58c77d6d2344548ade0352dad0c23991cf3856bc2a01c9ebad3b7457"
+  },
+  "arm64": {
+    "bin/code-server": "0f2fff5dd3ad998e0259665be361cf0ac7ffa1aa0b0b10d2b2f50e0d32785212",
+    "lib/node": "c8c5721679d8d1a09e9987e345d5f9a64899bb85f7a384783ba8a93e6e62348a",
+    "out/node/cli.js": "df74379a58c77d6d2344548ade0352dad0c23991cf3856bc2a01c9ebad3b7457"
+  }
+}

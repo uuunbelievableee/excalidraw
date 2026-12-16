@@ -1,0 +1,75 @@
+{
+  "mode": "local_offline_only",
+  "archivedAtCST": "2026-12-17",
+  "cloudRequests": 0,
+  "communicationSourceChanged": false,
+  "credentialsReadForTesting": false,
+  "tests": [
+    {
+      "command": "python3 -B scripts/openlabs_runtime_test.py",
+      "result": "passed",
+      "tests": 10,
+      "scope": "mock lifecycle transport, bounded retries and identity guards"
+    },
+    {
+      "command": "python3 -B scripts/openlabs-rebuild/test_cloud_init.py -v",
+      "result": "passed",
+      "tests": 19,
+      "scope": "fixture-only installation, integrity, auth, ownership and encryption"
+    },
+    {
+      "command": "node scripts/openlabs-gateway-offline-test.cjs",
+      "result": "passed",
+      "scope": "VM fixtures: auth, replay, routing, WebSocket rejection/closure and log redaction"
+    },
+    {
+      "command": "node scripts/openlabs-rebuild/test_gateway_origin.cjs",
+      "result": "passed",
+      "scope": "localhost and 127.0.0.1 Origin/forwarded authority; fixed transport host"
+    },
+    {
+      "command": "node scripts/openlabs-rebuild/test_gateway_phase.cjs",
+      "result": "passed",
+      "scope": "source hash, immutable phase, error direction and metadata logging"
+    },
+    {
+      "command": "node scripts/openlabs-rebuild/test_resource_loading_offline.cjs",
+      "result": "passed",
+      "scenarios": 14,
+      "scope": "loopback HTTP fixtures only: MIME/status, challenge, expired session, cancellation, reset and concurrent requests"
+    },
+    {
+      "command": "yarn test:app api/vscode/openlabs-provider.test.ts api/vscode/session.test.ts --run",
+      "result": "passed",
+      "tests": 29,
+      "files": 2,
+      "scope": "mocked OpenLabs/provider and API contracts, no real lifecycle requests"
+    },
+    {
+      "command": "yarn test:typecheck",
+      "result": "passed",
+      "scope": "repository TypeScript compiler"
+    },
+    {
+      "command": "bash -n milestones/l1-local-e2e/abc-source/start.sh milestones/l1-local-e2e/abc-source/status.sh milestones/l1-local-e2e/abc-source/stop.sh",
+      "result": "passed",
+      "scope": "syntax only; active ABC files byte-identical to copies"
+    },
+    {
+      "command": "node --check scripts/openlabs-local-vscode-gateway.mjs",
+      "result": "passed",
+      "scope": "syntax only"
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed",
+      "scope": "existing tracked modifications at time of verification"
+    }
+  ],
+  "limitations": [
+    "No new cloud, browser or product acceptance was run during archival.",
+    "ABC behavior and lifecycle stop/budget reliability are not certified by syntax checks.",
+    "HTTP fixture transport replaces TLS; it does not certify production HTTPS or browser loading.",
+    "Raw private screenshots and historical run state are local-only, not recoverable from Git."
+  ]
+}

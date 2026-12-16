@@ -36,7 +36,7 @@ const openLabsEnvironment = {
   OPENLABS_TOKEN: "plk_TEST_ONLY",
   OPENLABS_EXPECTED_SANDBOX_CREATED_AT: sandboxCreatedAt,
   OPENLABS_SANDBOX_LIFECYCLE_ENABLED: "true",
-  OPENLABS_PREVIEW_WEBSOCKET_AUTH_CONFIRMED: "true",
+  OPENLABS_CODE_SERVER_AUTH_ENABLED: "true",
 };
 
 describe("OpenLabs session provider (offline)", () => {
@@ -64,10 +64,10 @@ describe("OpenLabs session provider (offline)", () => {
       { ...openLabsEnvironment, OPENLABS_SANDBOX_LIFECYCLE_ENABLED: "false" },
     ],
     [
-      "without verified preview WebSocket authorization",
+      "without code-server password authentication enabled",
       {
         ...openLabsEnvironment,
-        OPENLABS_PREVIEW_WEBSOCKET_AUTH_CONFIRMED: "false",
+        OPENLABS_CODE_SERVER_AUTH_ENABLED: "false",
       },
     ],
     [
@@ -340,8 +340,13 @@ describe("OpenLabs session provider (offline)", () => {
     const startRequest = JSON.parse(fetchImpl.mock.calls[3][1]?.body as string);
     expect(startRequest).toMatchObject({ background: true });
     expect(startRequest.command).toContain("--bind-addr 0.0.0.0:8080");
-    expect(startRequest.command).toContain("--auth none");
+    expect(startRequest.command).toContain("--auth password");
+    expect(startRequest.command).not.toContain("--auth none");
+    expect(startRequest.command).toContain("code-server login");
     expect(startRequest.command).not.toContain("plk_TEST_ONLY");
+    const readyRequest = JSON.parse(fetchImpl.mock.calls[4][1]?.body as string);
+    expect(readyRequest.command).toContain("/login");
+    expect(readyRequest.command).toContain("<title>code-server login</title>");
   });
 
   it("treats OpenLabs 409 on start as an in-progress transition", async () => {

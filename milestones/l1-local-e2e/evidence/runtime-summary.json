@@ -1,0 +1,100 @@
+{
+  "classification": "allowlisted_metadata_only_not_raw_logs",
+  "excluded": [
+    "tokens",
+    "cookies",
+    "URLs",
+    "hostnames",
+    "process IDs",
+    "credential envelopes",
+    "private key paths",
+    "cloud instance identifiers"
+  ],
+  "events": [
+    {
+      "timeUTC": "2026-12-16T15:34:12.771949+00:00",
+      "event": "lifecycle_response",
+      "method": "GET",
+      "endpoint": "/sandbox",
+      "status": 200,
+      "sandboxState": "stopped"
+    },
+    {
+      "timeUTC": "2026-12-16T15:34:14.402050+00:00",
+      "event": "lifecycle_response",
+      "method": "GET",
+      "endpoint": "/sandbox",
+      "status": 200,
+      "sandboxState": "stopped"
+    },
+    {
+      "timeUTC": "2026-12-16T15:34:16.421342+00:00",
+      "event": "lifecycle_response",
+      "method": "POST",
+      "endpoint": "/sandbox",
+      "status": 200,
+      "sandboxState": "starting"
+    },
+    {
+      "timeUTC": "2026-12-16T15:34:20.861227+00:00",
+      "event": "lifecycle_response",
+      "method": "GET",
+      "endpoint": "/sandbox",
+      "status": 200,
+      "sandboxState": "started"
+    },
+    {
+      "timeUTC": "2026-12-16T15:34:37.239856+00:00",
+      "event": "gateway_version_verified",
+      "sourceSHA256": "129d75ad67fcadc1d9467f3329cdd8e18cd0563ba3600a2ee679715d54d4ea6e"
+    },
+    {
+      "timeUTC": "2026-12-16T15:44:03.976372+00:00",
+      "event": "lifecycle_response",
+      "method": "GET",
+      "endpoint": "/sandbox",
+      "status": 200,
+      "sandboxState": "started"
+    },
+    {
+      "timeUTC": "2026-12-16T15:44:05.105950+00:00",
+      "event": "lifecycle_response",
+      "method": "POST",
+      "endpoint": "/sandbox/stop",
+      "status": 200,
+      "sandboxState": "stopped"
+    },
+    {
+      "timeUTC": "2026-12-16T15:44:08.306644+00:00",
+      "event": "lifecycle_response",
+      "method": "GET",
+      "endpoint": "/sandbox",
+      "status": 200,
+      "sandboxState": "stopped"
+    },
+    {
+      "timeUTC": "2026-12-16T15:35:11.482Z",
+      "event": "ws_handshake_accepted",
+      "status": 101
+    },
+    {
+      "timeUTC": "2026-12-16T15:35:21.829Z",
+      "event": "ws_handshake_accepted",
+      "status": 101
+    },
+    {
+      "timeUTC": "2026-12-16T15:36:51.692Z",
+      "event": "ws_handshake_accepted",
+      "status": 101
+    },
+    {
+      "timeUTC": "2026-12-16T15:36:56.367Z",
+      "event": "ws_handshake_accepted",
+      "status": 101
+    }
+  ],
+  "automatedProductResult": "not_run_pending_manual_confirmation_at_shutdown",
+  "manualCoreResult": "passed_later_confirmed_by_user_and_screenshot",
+  "stopConfirmedAtUTC": "2026-12-16T15:44:08.306875+00:00",
+  "runtimeUsageIncreaseSeconds": 589
+}
