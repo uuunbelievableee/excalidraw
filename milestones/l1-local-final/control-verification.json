@@ -1,0 +1,11 @@
+{
+  "mode": "local_fixtures_only",
+  "cloudRequests": 0,
+  "literalHelloVerifier": "passed",
+  "sharedStopClaimPreventsSecondPOST": "passed",
+  "stopQueriesBounded": 6,
+  "budgetSeconds": 900,
+  "activeBusinessSeconds": 600,
+  "cleanupReserveSeconds": 300,
+  "fixedBudgetReplayRefused": true
+}

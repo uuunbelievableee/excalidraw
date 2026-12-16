@@ -39,3 +39,5 @@ __pycache__/
 !/scripts/openlabs-rebuild/test_gateway_origin.cjs
 !/scripts/openlabs-rebuild/test_gateway_phase.cjs
 !/scripts/openlabs-rebuild/test_resource_loading_offline.cjs
+!/scripts/openlabs-rebuild/terminal_python_path.py
+!/scripts/openlabs-rebuild/test_terminal_python_path.py

@@ -1,0 +1,30 @@
+{
+  "phase": "offline_prepared_waiting_for_new_authorization",
+  "baselineCommit": "c261154403b5d35893283637a1a1b68db14c28af",
+  "branch": "acceptance/l1-local-final-20261217",
+  "cloudSandboxRequests": 0,
+  "publicUnauthenticatedHTTPSChecks": 1,
+  "budgetStarted": false,
+  "pythonPATHTests": {
+    "command": "python3 -B scripts/openlabs-rebuild/test_terminal_python_path.py -v",
+    "passed": 6,
+    "cloudValidated": false
+  },
+  "smallChunkTransfer": "passed_temporary_HOME_3_commands_max_1256_characters",
+  "backendLiteralHelloFixture": "passed",
+  "manualStopSharedClaimFixture": "passed_no_second_POST_6_bounded_GETs",
+  "fixedBudgetFixture": "passed_900_seconds_with_300_seconds_cleanup_reserve_and_replay_refused",
+  "baselineGatewayRuntimeProviderAuthAndABCHashes": "unchanged_and_matched",
+  "secretsScan": "no_matching_credentials_in_selected_files",
+  "preparedLocalRun": "scripts/openlabs-rebuild/runs/ws-20261216T161651Z-a570d4ad",
+  "preparedEntry": "/private/tmp/openlabs-resume-session/WebSocket-Experiment.command",
+  "manualStopEntry": "/private/tmp/openlabs-resume-session/Safe-Stop-Existing.command",
+  "newSourceHashes": {
+    "scripts/openlabs-rebuild/terminal_python_path.py": "a0745e18bcd0b0426cac993e0cd22bf18ca1276376b22ca28c32b4fd35575aed",
+    "scripts/openlabs-rebuild/test_terminal_python_path.py": "99fb81b30a54a01582a2aea2a4330cfa60b9b9bea9dfebaa51561883cc67088b",
+    "milestones/l1-local-final/controller-path-hook.patch": "a54fbe798ec65f23a689e146e9427b6cd585fb23b307cfec60c1ffd3d2b070aa",
+    "milestones/l1-local-final/controller-product-contract.patch": "2dcf837930543fc9db8372a996c99a47982fde8bb3e9e885f635be9d0cf5fa3b",
+    "milestones/l1-local-final/controller-stop-claim.patch": "a53fe540fc4dbd77926cbba4dcde9f1f55e072cfa992727ccbff65452e5e6b87"
+  },
+  "remaining": "all real environment acceptance rows are not_run; deployment and actual PATH effect pending authorization"
+}

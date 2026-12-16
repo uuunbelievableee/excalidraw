@@ -1,0 +1,30 @@
+--- a/scripts/openlabs-rebuild/ws_experiment.py
++++ b/scripts/openlabs-rebuild/ws_experiment.py
+@@ -105,0 +106 @@
++ files[str(e.ROOT/'scripts/openlabs-rebuild/terminal_python_path.py')]=sha(e.ROOT/'scripts/openlabs-rebuild/terminal_python_path.py')
+@@ -116,0 +118,20 @@
++
++def apply_terminal_python_path(api):
++ # Reuse the already reviewed bounded small-chunk transfer. No install/auth writes.
++ source=e.ROOT/'scripts/openlabs-rebuild/terminal_python_path.py'
++ payload=source.read_text()+"\nprint(json.dumps(repair(Path.home(), apply=True)))\n"
++ encoded=base64.b64encode(zlib.compress(payload.encode())).decode()
++ cache='ai-builder-terminal-path-'+api.run.name+'.b64'
++ for offset in range(0,len(encoded),1024):
++  chunk=encoded[offset:offset+1024]
++  writer="from pathlib import Path;import json;p=Path.home()/'.cache'/"+repr(cache)+";p.parent.mkdir(exist_ok=True);"
++  writer+=("f=p.open('x');" if offset==0 else 'assert p.stat().st_size=='+str(offset)+";f=p.open('a');")
++  writer+="f.write("+repr(chunk)+");f.close();print(json.dumps({'chunkOffset':"+str(offset)+",'written':"+str(len(chunk))+"}))"
++  command="python3 - <<'PY'\n"+writer+'\nPY'
++  if len(command)>2048:raise e.Halt('path_patch_transfer_size_guard')
++  e.execute(api,command,10)
++ loader="from pathlib import Path;import base64,zlib,hashlib;p=Path.home()/'.cache'/"+repr(cache)+";b=zlib.decompress(base64.b64decode(p.read_bytes()));assert hashlib.sha256(b).hexdigest()=="+repr(hashlib.sha256(payload.encode()).hexdigest())+";exec(compile(b,'verified-terminal-path','exec'),{'__name__':'path_patch'});p.unlink()"
++ result=e.execute(api,"python3 - <<'PY'\n"+loader+'\nPY',15)
++ if not (result.get('changed') or result.get('managedBlockPresent')):raise e.Halt('terminal_path_patch_unconfirmed')
++ e.atomic(api.run/'terminal-path-repair.json',result)
++ e.journal(api.run,'terminal_path_repair_verified',result=result)
+@@ -128,0 +150 @@
++ apply_terminal_python_path(api)
+@@ -187 +209 @@
+- print('ABC已就绪。请按聊天中的顺序打开独立网关/白板并登录。日志由控制器采集。',flush=True)
++ print('ABC已就绪。仅打开一个白板内编辑器，按最终验收清单操作。日志由现有控制器采集。',flush=True)

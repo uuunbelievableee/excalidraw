@@ -1,0 +1,8 @@
+--- a/scripts/openlabs-rebuild/safe_stop_existing.py
++++ b/scripts/openlabs-rebuild/safe_stop_existing.py
+@@ -17 +17 @@
+- api=StopOnlyAPI(token,run);confirmed=False;verified=False
++ api=StopOnlyAPI(token,run,'resume1');confirmed=False;verified=False
+@@ -29 +29 @@
+-   if b.get('state')!='stopping' and not (run/'stop-once.claim').exists():api.call('POST','/sandbox/stop')
++   if b.get('state')!='stopping' and not (run/(api.stop_key+'.claim')).exists():api.call('POST','/sandbox/stop')

@@ -1,0 +1,9 @@
+{
+  "mode": "temporary_HOME_only",
+  "cloudRequests": 0,
+  "boundedTransfer": "passed",
+  "integrityChecked": true,
+  "commands": 3,
+  "maxCommandBytes": 1256,
+  "temporaryCacheRemoved": true
+}

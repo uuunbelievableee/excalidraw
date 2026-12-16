@@ -1,0 +1,18 @@
+{
+  "beforeSHA256": "a896d2f2a274cc17e1e128210491ecf63db1c818759e15167b3e7e5e0f9e8119",
+  "afterSHA256": "8774efa00aa14bbd9f5d82c5e36089a718f7b34d37c9bc619c83ce88fae983b6",
+  "runtimeSource": "scripts/openlabs-rebuild/ws_experiment.py",
+  "scope": "existing local historical controller only; reusable PATH repair is versioned separately; no gateway/auth changes",
+  "productVerifier": {
+    "path": "scripts/openlabs-rebuild/execute_rebuild.py",
+    "beforeSHA256": "4f2b9bf86267a3f3ec02894491944149355f7766e7c85e58beec9fbb094ee7b3",
+    "afterSHA256": "54dbe2748d006486b690dd89d0bc2e9af59e82717235ceb46e8aa01992a50ebe",
+    "change": "only two expected hello constants in existing file verification; lifecycle unchanged"
+  },
+  "manualStop": {
+    "path": "scripts/openlabs-rebuild/safe_stop_existing.py",
+    "beforeSHA256": "9a54a8acf61f2841b2f674f925c920d26e6243817c810d38970a750574aeafef",
+    "afterSHA256": "92ea2c410b82d63c3e2277754a98feae7b17f94573c1d8c06a59f57ba684a0d8",
+    "change": "share the same current-run STOP claim with the existing controller and watchdog"
+  }
+}

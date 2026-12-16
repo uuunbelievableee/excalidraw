@@ -1,0 +1,8 @@
+--- a/scripts/openlabs-rebuild/execute_rebuild.py
++++ b/scripts/openlabs-rebuild/execute_rebuild.py
+@@ -312 +312 @@
+-expected=b'print("hello from rebuilt OpenLabs")'
++expected=b'print("hello")'
+@@ -317 +317 @@
+-print(json.dumps({'fileMatches':bool(good),'pythonVerified':bool(v and v.returncode==0 and v.stdout.strip()==b'hello from rebuilt OpenLabs'),'fileSHA256':hashlib.sha256(raw).hexdigest() if good else None}))
++print(json.dumps({'fileMatches':bool(good),'pythonVerified':bool(v and v.returncode==0 and v.stdout.strip()==b'hello'),'fileSHA256':hashlib.sha256(raw).hexdigest() if good else None}))
