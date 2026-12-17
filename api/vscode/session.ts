@@ -2,9 +2,9 @@ import {
   createSessionAccess,
   editorAccessGrantedPage,
   editorAccessPage,
-} from "./session-access";
-import { handleVscodeSessionRequest } from "./session-service";
-import { getVscodeSessionProvider } from "./provider";
+} from "./session-access.js";
+import { handleVscodeSessionRequest } from "./session-service.js";
+import { getVscodeSessionProvider } from "./provider.js";
 
 type ApiRequest = {
   method?: string;

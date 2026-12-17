@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import handler from "./session";
+import handler from "./session.js";
 
 const origin = "https://project-preview.example";
 const key = "19".repeat(32);

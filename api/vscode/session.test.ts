@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   handleVscodeSessionRequest,
   type VscodeSessionProvider,
-} from "./session-service";
+} from "./session-service.js";
 
 const futureExpiry = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
 

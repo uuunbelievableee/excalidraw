@@ -1,11 +1,11 @@
 import {
   OpenLabsSandboxClient,
   createOpenLabsSessionProvider,
-} from "./openlabs-client";
+} from "./openlabs-client.js";
 import {
   mockVscodeSessionProvider,
   type VscodeSessionProvider,
-} from "./session-service";
+} from "./session-service.js";
 
 const unavailableProvider: VscodeSessionProvider = {
   async open() {

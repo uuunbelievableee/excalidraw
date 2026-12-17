@@ -4,9 +4,9 @@ import {
   createOpenLabsSessionProvider,
   OpenLabsSandboxClient,
   type OpenLabsSessionClient,
-} from "./openlabs-client";
-import { getVscodeSessionProvider } from "./provider";
-import { handleVscodeSessionRequest } from "./session-service";
+} from "./openlabs-client.js";
+import { getVscodeSessionProvider } from "./provider.js";
+import { handleVscodeSessionRequest } from "./session-service.js";
 
 const futureExpiry = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
 const sandboxCreatedAt = "2026-12-06T06:05:23.776632+00:00";
