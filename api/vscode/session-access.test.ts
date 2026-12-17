@@ -192,4 +192,57 @@ describe("deployed editor session access", () => {
     vi.stubEnv("VSCODE_SESSION_ACCESS_KEY", undefined);
     expect((await request()).body).toMatchObject({ provider: "mock" });
   });
+
+  it("binds a Mock Preview to its exact deployment origin", async () => {
+    const previewOrigin = "https://excalidraw-abc123-unbelievable.vercel.app";
+    vi.stubEnv("VSCODE_SESSION_PROVIDER", "mock");
+    vi.stubEnv("VSCODE_SESSION_ORIGIN", undefined);
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("VERCEL_URL", previewOrigin.slice("https://".length));
+
+    expect(
+      (
+        await request({}, {
+          host: new URL(previewOrigin).host,
+          origin: previewOrigin,
+        })
+      ).status,
+    ).toBe(401);
+    const loginResponse = await request(
+      { query: { access: "1" }, body: { accessKey: key } },
+      {
+        host: new URL(previewOrigin).host,
+        origin: previewOrigin,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+    );
+    expect(loginResponse.status).toBe(200);
+    const cookie = loginResponse.headers.get("Set-Cookie")!.split(";")[0];
+    expect(
+      (
+        await request({}, {
+          host: new URL(previewOrigin).host,
+          origin: previewOrigin,
+          cookie,
+        })
+      ).body,
+    ).toMatchObject({ provider: "mock" });
+    expect(
+      (
+        await request({}, {
+          host: new URL(previewOrigin).host,
+          origin: "https://other.example",
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request({}, {
+          host: "other.example",
+          origin: previewOrigin,
+        })
+      ).status,
+    ).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

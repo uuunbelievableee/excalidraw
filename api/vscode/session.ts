@@ -26,14 +26,24 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   res.setHeader("Referrer-Policy", "no-referrer");
 
   const env = process.env;
+  const previewOrigin =
+    env.VSCODE_SESSION_PROVIDER === "mock" &&
+    env.VERCEL_ENV === "preview" &&
+    env.VERCEL_URL
+      ? `https://${env.VERCEL_URL}`
+      : undefined;
+  const accessEnvironment =
+    env.VSCODE_SESSION_ORIGIN || !previewOrigin
+      ? env
+      : { ...env, VSCODE_SESSION_ORIGIN: previewOrigin };
   const realSandbox = env.VSCODE_SESSION_PROVIDER === "openlabs";
   const gated =
     realSandbox ||
     env.VSCODE_SESSION_ACCESS_KEY !== undefined ||
-    env.VSCODE_SESSION_ORIGIN !== undefined;
+    accessEnvironment.VSCODE_SESSION_ORIGIN !== undefined;
   const accessPage = req.query?.access === "1";
   if (gated) {
-    const access = createSessionAccess(env);
+    const access = createSessionAccess(accessEnvironment);
     if (
       !access ||
       (realSandbox &&
