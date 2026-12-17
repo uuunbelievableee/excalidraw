@@ -82,6 +82,21 @@ afterEach(() => {
 });
 
 describe("deployed editor session access", () => {
+  it.each(["open", "refresh"])(
+    "fails closed for a Vercel Preview missing access variables before %s",
+    async (action) => {
+      vi.stubEnv("VSCODE_SESSION_PROVIDER", undefined);
+      vi.stubEnv("VSCODE_SESSION_ACCESS_KEY", undefined);
+      vi.stubEnv("VSCODE_SESSION_ORIGIN", undefined);
+      vi.stubEnv("VERCEL_ENV", "preview");
+      vi.stubEnv("VERCEL_URL", "excalidraw-preview.vercel.app");
+      const response = await request({ body: { action } });
+      expect(response.status).toBe(503);
+      expect(response.body).toEqual({ error: "session_unavailable" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("fails closed for an incomplete gate, no pin or an enabled create flag", async () => {
     vi.stubEnv("VSCODE_SESSION_ACCESS_KEY", undefined);
     expect((await request()).status).toBe(503);
