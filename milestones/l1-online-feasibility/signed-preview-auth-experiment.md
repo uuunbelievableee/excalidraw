@@ -45,18 +45,76 @@ Run only the directly related OpenLabs/provider and session access tests plus Ty
 - Source review confirms the saved element link is the same-origin session endpoint, while the preview URL is only used as the component's iframe source; no preview URL is passed to the analytics calls in the relevant flow. The API retains `no-store`, existing access and Origin checks, identity pin, and sanitized error responses.
 - These are offline checks. They do not establish OpenLabs HTTP or WebSocket capability enforcement, nor real iframe login, Python execution, 30-second startup, stop behavior, or persistence.
 
+## OpenLabs preview lifetime and boundary probe preparation
+
+The course brief section 6 and bundled OpenLabs Python client document a
+one-hour preview capability and return `expiresAt`. The documented API has a
+preview-issuance endpoint and a stop endpoint, but no preview-revoke endpoint;
+the stop operation is documented as preserving sandbox files. Neither source
+states whether renewal invalidates an older URL or whether stop revokes a URL
+before its expiry. Those behaviors remain unknown. A ten-minute experiment
+cannot wait for natural one-hour expiry, so only the returned `expiresAt` and
+any explicit rejection during bounded checks can be recorded; do not infer
+expiry behavior from that run.
+
+To separate OpenLabs proxy enforcement from code-server's password login, the
+preparation adds a disposable, no-data service:
+
+- `scripts/deployment-feasibility/openlabs_preview_probe_server.py` serves a
+  fixed public marker over HTTP and a fixed WebSocket message. It serves no
+  workspace files or secrets, logs no request URLs or headers, and stops after
+  four minutes.
+- `scripts/deployment-feasibility/openlabs_preview_probe.py` refuses any
+  sandbox other than the pinned identity in `started` state. It never resumes,
+  creates, stops, changes code-server auth, or deploys. It starts only the
+  fixed probe on port 8091, requests one preview, copies the capability to the
+  local clipboard, and never prints it.
+- Local-only tests of the probe server passed: HTTP marker and WebSocket 101
+  plus the fixed message. They do not contact OpenLabs.
+
+### Bounded security run (maximum 10 minutes)
+
+This plan requires separate deployment and sandbox authorization. Keep the
+current Preview in password mode throughout the gate. Before T0, confirm
+Vercel protection, lifecycle scope, exact identity, remaining quota,
+hidden-token entry, and the one-request STOP / GET confirmation path. T0 is
+immediately before the authorized `open` that resumes the sandbox.
+
+| Time | Action |
+| --- | --- |
+| Before T0 | Complete Vercel SSO, hidden Lab Token entry, and browser setup before the clock. Confirm deployment protection, lifecycle scope, exact identity, remaining quota, and the one-request STOP / GET confirmation path. |
+| T0–2 min | Start the clock immediately before the separately authorized `open`; verify the pinned identity and existing sandbox is healthy. |
+| T+2–3 min | Run `python3 scripts/deployment-feasibility/openlabs_preview_probe.py`. It requires `started`; it will not start a sandbox. The capability is copied privately. Open it in a temporary isolated browser profile. |
+| T+3–5 min | Record valid-capability HTTP status, MIME, `X-Preview-Probe` marker, WebSocket 101 and fixed message. Record only status/headers needed to distinguish proxy denial from the marker-bearing upstream response. Test missing/invalid capability only when the official URL format or supported client provides a documented way; never alter an opaque signature by guesswork. |
+| By T+5 min | End the probe phase and send STOP exactly once. A second preview issuance and old-link comparison are optional only if the core HTTP/WS evidence is already complete; otherwise record renewal invalidation as unknown. GET-confirm the pinned identity stopped by T+10. |
+| T+5–10 min | Reserve this window for STOP reconciliation and lifecycle configuration restoration. If STOP is unconfirmed, do not resend it; preserve the recovery marker and use read-only GET checks. Restore the Preview lifecycle flag to false and redeploy only if that deployment operation is separately authorized. |
+
+If the signature location/format is opaque or the proxy strips the probe
+marker, do not guess. Ask OpenLabs how to derive a missing and invalid
+capability request and distinguish edge rejection from an upstream response.
+The gate passes only if valid HTTP/WSS reaches the dummy service and
+missing/invalid HTTP/WSS is rejected before it, with the distinction
+observable. If the gate passes, the next separately authorized stage can
+proceed directly to signed-preview product acceptance without repeating
+architecture research.
+
+The official client returns the full preview URL and expiry timestamp but
+does not expose a renewal-invalidation or revocation operation. The client
+documentation describes a one-hour bearer URL. Renewal behavior, early
+revocation, and access after stop are not established by local documentation.
+A stopped upstream can make a URL fail even if the proxy still accepts it, so
+a post-stop failure alone cannot prove revocation. The ten-minute run can
+confirm the advertised expiry timestamp, not natural expiry; observing expiry
+requires a later read-only check after the hour or an official revocation
+contract.
+
 ## Live security gate before any auth-mode switch
 
-The course brief is the only OpenLabs preview security description currently available in the repository. It says the link is temporary and anyone holding it can access. Before a signed-preview experiment, obtain course/OpenLabs confirmation for the questions below. Then, under a separately authorized time budget, test the same newly issued preview in memory without saving its URL:
+Use the no-data probe service described above, not code-server routes, to establish whether a request reached the sandbox process: its fixed `X-Preview-Probe` header and body are the positive upstream marker. A status without that marker is not by itself proof of edge rejection; classify it as indeterminate unless official response characteristics distinguish the OpenLabs proxy. Do not use a password-mode code-server 401 as evidence that the preview capability is enforced.
 
-1. While code-server password mode is still active, use the valid capability to request `/login` and one static resource; record status, MIME and redirect host sequence only.
-2. If the documented signed URL format permits it, alter one signature byte in memory and verify the same HTTP resource is denied. Never log either URL; do not guess or construct undocumented endpoints.
-3. Make a WebSocket request with the valid capability while password mode is active. A code-server authentication rejection may occur before 101. Make the corresponding malformed-capability request and confirm the OpenLabs proxy rejects it distinctly before forwarding. If the outcomes do not distinguish proxy enforcement from code-server authentication, stop and ask OpenLabs rather than declaring the boundary verified.
-4. Confirm with official documentation or OpenLabs support that signed-capability and expiry checks cover both HTTP and WebSocket paths. A valid 200 or a password-mode WebSocket rejection alone is insufficient evidence.
-5. Record only whether the preview credential was accepted, HTTP status, redirect host, WS status, close phase and connection duration. Do not record URL paths/queries that carry signatures, passwords, tokens or cookies.
-6. Only after the platform boundary is accepted may the user separately authorize the signed-preview mode deployment and sandbox experiment. Then verify valid WSS 101 and that a malformed capability is rejected before 101. This uses a different auth mode and requires separate explicit authorization.
+The repository documents a bearer-style temporary URL, but not where its capability is encoded or how to construct an invalid one. A missing/invalid credential test is a hard security-gate condition: run it only by removing/altering the documented capability representation or using an official client-supported method. If neither is documented, stop after the positive HTTP/WS probe and ask OpenLabs for the supported negative-test procedure and expected edge response. Do not switch to `--auth none` while that negative case remains unresolved.
 
-If the URL format does not permit a documented invalid-capability probe, ask OpenLabs how HTTP and WebSocket preview requests are authorized and whether links can be revoked. Do not infer sufficient protection from a valid 200 or 101 alone.
+Record only HTTP status, MIME, marker/header presence, redirect host, WebSocket upgrade/close result and phase timings. Never save a full preview URL, path/query containing capability data, password, token, Cookie value or raw HAR. A password-mode code-server response and a signed-preview response are separate tests; the former cannot substitute for the OpenLabs boundary gate.
 
 ## Minimal authorized product experiment
 
