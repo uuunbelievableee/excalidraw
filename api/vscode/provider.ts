@@ -1,6 +1,7 @@
 import {
   OpenLabsSandboxClient,
   createOpenLabsSessionProvider,
+  type OpenLabsCodeServerAuthMode,
 } from "./openlabs-client.js";
 import {
   mockVscodeSessionProvider,
@@ -41,6 +42,15 @@ export const getVscodeSessionProvider = (
   const expectedSandboxCreatedAt =
     environment.OPENLABS_EXPECTED_SANDBOX_CREATED_AT;
   const allowNewSandbox = environment.OPENLABS_ALLOW_NEW_SANDBOX === "true";
+  const authMode = environment.OPENLABS_CODE_SERVER_AUTH_MODE ?? "password";
+  const isSupportedAuthMode =
+    authMode === "password" || authMode === "signed-preview";
+  const hasApprovedAuthConfig =
+    (authMode === "password" &&
+      environment.OPENLABS_CODE_SERVER_AUTH_ENABLED === "true") ||
+    (authMode === "signed-preview" &&
+      environment.OPENLABS_CODE_SERVER_AUTH_ENABLED === "false" &&
+      environment.OPENLABS_SIGNED_PREVIEW_AUTH_ENABLED === "true");
 
   if (mode === "mock") {
     return mockVscodeSessionProvider;
@@ -62,19 +72,20 @@ export const getVscodeSessionProvider = (
     !environment.OPENLABS_TOKEN ||
     (!expectedSandboxCreatedAt && !allowNewSandbox) ||
     environment.OPENLABS_SANDBOX_LIFECYCLE_ENABLED !== "true" ||
-    environment.OPENLABS_CODE_SERVER_AUTH_ENABLED !== "true"
+    !isSupportedAuthMode ||
+    !hasApprovedAuthConfig
   ) {
     return unavailableProvider;
   }
 
   try {
-    // Keep the provider unavailable unless code-server's own password
-    // authentication is explicitly enabled and its login route is verified.
+    // Require an explicit editor access-control mode.
     return createOpenLabsSessionProvider(
       new OpenLabsSandboxClient(environment.OPENLABS_TOKEN, fetchImpl),
       expectedSandboxCreatedAt,
       true,
       allowNewSandbox,
+      authMode as OpenLabsCodeServerAuthMode,
     );
   } catch {
     return unavailableProvider;

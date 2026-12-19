@@ -393,6 +393,7 @@ const ExcalidrawWrapper = () => {
       },
       appState,
     );
+    // Save only the session endpoint; signed preview URLs remain runtime-only.
     const sessionEndpoint = `${ownerWindow.location.origin}/api/vscode/session`;
     const element = newEmbeddableElement({
       type: "embeddable",

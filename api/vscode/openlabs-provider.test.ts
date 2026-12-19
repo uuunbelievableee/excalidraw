@@ -94,6 +94,81 @@ describe("OpenLabs session provider (offline)", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("keeps signed-preview auth opt-in and requires its explicit capability gate", async () => {
+    const fetchImpl = vi.fn();
+    const provider = getVscodeSessionProvider(
+      {
+        ...openLabsEnvironment,
+        OPENLABS_CODE_SERVER_AUTH_MODE: "signed-preview",
+        OPENLABS_CODE_SERVER_AUTH_ENABLED: "false",
+      },
+      fetchImpl,
+    );
+    const result = await handleVscodeSessionRequest(
+      "POST",
+      { action: "open" },
+      provider,
+    );
+
+    expect(result).toEqual({
+      statusCode: 503,
+      body: { error: "session_unavailable" },
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("enables signed-preview mode only when its complete server configuration is explicit", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(startedSandbox))
+      .mockResolvedValueOnce(Response.json(startedSandbox))
+      .mockResolvedValueOnce(Response.json({ pid: 123 }))
+      .mockResolvedValueOnce(Response.json({ exitCode: 0 }))
+      .mockResolvedValueOnce(Response.json(previewResponse()));
+    const provider = getVscodeSessionProvider(
+      {
+        ...openLabsEnvironment,
+        OPENLABS_CODE_SERVER_AUTH_MODE: "signed-preview",
+        OPENLABS_CODE_SERVER_AUTH_ENABLED: "false",
+        OPENLABS_SIGNED_PREVIEW_AUTH_ENABLED: "true",
+      },
+      fetchImpl,
+    );
+
+    await expect(provider.open()).resolves.toMatchObject({
+      provider: "openlabs",
+      previewUrl: "https://preview.openlabs.example/session/opaque",
+    });
+    const startRequest = JSON.parse(fetchImpl.mock.calls[2][1]?.body as string);
+    expect(startRequest.command).toContain("--auth none");
+    expect(
+      fetchImpl.mock.calls.map(([url]) => new URL(String(url)).pathname),
+    ).toEqual([
+      "/api/builder-sandbox/v1/sandbox",
+      "/api/builder-sandbox/v1/sandbox",
+      "/api/builder-sandbox/v1/sandbox/exec",
+      "/api/builder-sandbox/v1/sandbox/exec",
+      "/api/builder-sandbox/v1/sandbox/preview",
+    ]);
+  });
+
+  it("passes the explicitly selected signed-preview mode through the provider", async () => {
+    const client = createClient();
+    const provider = createOpenLabsSessionProvider(
+      client,
+      sandboxCreatedAt,
+      true,
+      false,
+      "signed-preview",
+    );
+
+    await expect(provider.open()).resolves.toMatchObject({
+      provider: "openlabs",
+    });
+    expect(client.startCodeServer).toHaveBeenCalledWith("signed-preview");
+    expect(client.waitForCodeServer).toHaveBeenCalledWith("signed-preview");
+  });
+
   it("keeps OpenLabs tokens and provider errors out of session responses", async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()
@@ -133,6 +208,8 @@ describe("OpenLabs session provider (offline)", () => {
     expect(client.installCodeServer).not.toHaveBeenCalled();
     expect(client.startCodeServer).toHaveBeenCalledOnce();
     expect(client.waitForCodeServer).toHaveBeenCalledOnce();
+    expect(client.startCodeServer).toHaveBeenCalledWith("password");
+    expect(client.waitForCodeServer).toHaveBeenCalledWith("password");
     expect(client.createCodeServerPreview).toHaveBeenCalledOnce();
     expect(
       vi.mocked(client.startCodeServer).mock.invocationCallOrder[0],
@@ -308,18 +385,32 @@ describe("OpenLabs session provider (offline)", () => {
     expect(client.getSandbox).not.toHaveBeenCalled();
   });
 
-  it("rejects unsafe or expired preview responses without returning their URL", async () => {
-    const client = createClient({
-      createCodeServerPreview: vi.fn().mockResolvedValue({
-        ...previewResponse(),
-        url: "http://127.0.0.1:8080/",
-      }),
-    });
+  it.each([
+    ["non-HTTPS URL", { ...previewResponse(), url: "http://127.0.0.1:8080/" }],
+    [
+      "expired URL",
+      { ...previewResponse(), expiresAt: new Date(0).toISOString() },
+    ],
+  ])(
+    "rejects %s without returning the preview capability",
+    async (_case, preview) => {
+      const client = createClient({
+        createCodeServerPreview: vi.fn().mockResolvedValue(preview),
+      });
 
-    await expect(
-      createOpenLabsSessionProvider(client, sandboxCreatedAt, true).open(),
-    ).rejects.toThrow("openlabs_unavailable");
-  });
+      const result = await handleVscodeSessionRequest(
+        "POST",
+        { action: "open" },
+        createOpenLabsSessionProvider(client, sandboxCreatedAt, true),
+      );
+
+      expect(result).toEqual({
+        statusCode: 503,
+        body: { error: "session_unavailable" },
+      });
+      expect(JSON.stringify(result)).not.toContain("preview.openlabs.example");
+    },
+  );
 
   it("uses only fixed authenticated OpenLabs endpoints and command payloads", async () => {
     const fetchImpl = vi
@@ -401,6 +492,30 @@ describe("OpenLabs session provider (offline)", () => {
     const readyRequest = JSON.parse(fetchImpl.mock.calls[4][1]?.body as string);
     expect(readyRequest.command).toContain("/login");
     expect(readyRequest.command).toContain("<title>code-server login</title>");
+  });
+
+  it("uses signed preview capability mode only when explicitly requested", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ pid: 123 }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ exitCode: 0 }), { status: 200 }),
+      );
+    const client = new OpenLabsSandboxClient("plk_TEST_ONLY", fetchImpl);
+
+    await client.startCodeServer("signed-preview");
+    await client.waitForCodeServer("signed-preview");
+
+    const startRequest = JSON.parse(fetchImpl.mock.calls[0][1]?.body as string);
+    const readyRequest = JSON.parse(fetchImpl.mock.calls[1][1]?.body as string);
+    expect(startRequest.command).toContain("--auth none");
+    expect(startRequest.command).not.toContain("--auth password");
+    expect(readyRequest.command).toContain("http://127.0.0.1:8080/");
+    expect(readyRequest.command).toContain("<title>code-server</title>");
+    expect(startRequest.command).not.toContain("plk_TEST_ONLY");
+    expect(readyRequest.command).not.toContain("plk_TEST_ONLY");
   });
 
   it("treats OpenLabs 409 on start as an in-progress transition", async () => {

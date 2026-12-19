@@ -24,7 +24,7 @@ const timestampMicros = (value: unknown): number => {
     return NaN;
   }
   const fraction = /\.(\d+)(?=Z|[+-]\d{2}:?\d{2}$)/i.exec(value)?.[1] ?? "";
-  const micros = Number((fraction + "000000").slice(0, 6));
+  const micros = Number(`${fraction}000000`.slice(0, 6));
   return Math.floor(milliseconds / 1000) * 1_000_000 + micros;
 };
 
@@ -101,34 +101,49 @@ fi
 "$binary" --version 2>/dev/null | head -n 1 | grep -q "^$version"
 `;
 
-const CODE_SERVER_START_COMMAND = `set -eu
+export type OpenLabsCodeServerAuthMode = "password" | "signed-preview";
+
+const getCodeServerStartCommand = (authMode: OpenLabsCodeServerAuthMode) => {
+  const passwordLogin = authMode === "password";
+  const authFlag = passwordLogin ? "password" : "none";
+  const healthPath = passwordLogin ? "/login" : "/";
+  const healthTitle = passwordLogin ? "code-server login" : "code-server";
+
+  return `set -eu
 version=${CODE_SERVER_VERSION}
 binary="$HOME/.local/lib/code-server-$version-linux-amd64/bin/code-server"
 test -x "$binary"
-if python3 -c 'import urllib.request; r=urllib.request.urlopen("http://127.0.0.1:8080/login", timeout=2); body=r.read(1048576).decode("utf-8", "ignore").lower(); raise SystemExit(0 if r.status == 200 and "<title>code-server login</title>" in body else 1)' >/dev/null 2>&1; then
-  echo code-server-password-login-ready
+if python3 -c 'import urllib.request; r=urllib.request.urlopen("http://127.0.0.1:8080${healthPath}", timeout=2); body=r.read(1048576).decode("utf-8", "ignore").lower(); raise SystemExit(0 if r.status == 200 and "<title>${healthTitle}</title>" in body else 1)' >/dev/null 2>&1; then
+  echo code-server-${authMode}-ready
   exit 0
 fi
 if python3 -c 'import socket; s=socket.socket(); s.settimeout(1); result=s.connect_ex(("127.0.0.1", 8080)); s.close(); raise SystemExit(0 if result == 0 else 1)' >/dev/null 2>&1; then
-  echo code-server-port-in-use-auth-not-verified >&2
+  echo code-server-port-in-use-mode-not-verified >&2
   exit 1
 fi
 mkdir -p "$HOME/.local/state"
-exec "$binary" --bind-addr 0.0.0.0:8080 --auth password "$HOME" \\
+exec "$binary" --bind-addr 0.0.0.0:8080 --auth ${authFlag} "$HOME" \\
   >>"$HOME/.local/state/code-server-$version.log" 2>&1
 `;
+};
 
-const CODE_SERVER_READY_COMMAND = `python3 -c 'import time, urllib.request
+const getCodeServerReadyCommand = (authMode: OpenLabsCodeServerAuthMode) => {
+  const passwordLogin = authMode === "password";
+  const healthPath = passwordLogin ? "/login" : "/";
+  const healthTitle = passwordLogin ? "code-server login" : "code-server";
+
+  return `python3 -c 'import time, urllib.request
 deadline = time.monotonic() + ${CODE_SERVER_READY_TIMEOUT_MS / 1000}
 while time.monotonic() < deadline:
     try:
-        with urllib.request.urlopen("http://127.0.0.1:8080/login", timeout=2) as response:
+        with urllib.request.urlopen("http://127.0.0.1:8080${healthPath}", timeout=2) as response:
             body = response.read(1048576).decode("utf-8", "ignore").lower()
-            if response.status == 200 and "<title>code-server login</title>" in body:
+            if response.status == 200 and "<title>${healthTitle}</title>" in body:
                 raise SystemExit(0)
     except Exception:
         time.sleep(1)
 raise SystemExit(1)'`;
+};
 
 export type OpenLabsPreview = {
   url: string;
@@ -144,8 +159,8 @@ export interface OpenLabsSessionClient {
   getSandbox(): Promise<JsonRecord | null>;
   startSandbox(): Promise<JsonRecord>;
   installCodeServer(): Promise<void>;
-  startCodeServer(): Promise<void>;
-  waitForCodeServer(): Promise<void>;
+  startCodeServer(authMode: OpenLabsCodeServerAuthMode): Promise<void>;
+  waitForCodeServer(authMode: OpenLabsCodeServerAuthMode): Promise<void>;
   createCodeServerPreview(): Promise<JsonRecord>;
 }
 
@@ -185,10 +200,13 @@ export class OpenLabsSandboxClient implements OpenLabsSessionClient {
     });
   }
 
-  async startCodeServer(): Promise<void> {
-    const result = await this.executeFixedCommand(CODE_SERVER_START_COMMAND, {
-      background: true,
-    });
+  async startCodeServer(
+    authMode: OpenLabsCodeServerAuthMode = "password",
+  ): Promise<void> {
+    const result = await this.executeFixedCommand(
+      getCodeServerStartCommand(authMode),
+      { background: true },
+    );
     if (
       typeof result.pid !== "number" &&
       typeof result.pid !== "string" &&
@@ -198,8 +216,12 @@ export class OpenLabsSandboxClient implements OpenLabsSessionClient {
     }
   }
 
-  async waitForCodeServer(): Promise<void> {
-    await this.executeFixedCommand(CODE_SERVER_READY_COMMAND, { timeout: 30 });
+  async waitForCodeServer(
+    authMode: OpenLabsCodeServerAuthMode = "password",
+  ): Promise<void> {
+    await this.executeFixedCommand(getCodeServerReadyCommand(authMode), {
+      timeout: 30,
+    });
   }
 
   async createCodeServerPreview(): Promise<JsonRecord> {
@@ -328,6 +350,7 @@ export const createOpenLabsSessionProvider = (
   expectedSandboxCreatedAt?: string,
   lifecycleEnabled = false,
   allowNewSandbox = false,
+  authMode: OpenLabsCodeServerAuthMode = "password",
 ): import("./session-service").VscodeSessionProvider => {
   const issuePreview = async () => {
     const preview = await client.createCodeServerPreview();
@@ -433,8 +456,8 @@ export const createOpenLabsSessionProvider = (
     if (!expectedSandboxCreatedAt) {
       await client.installCodeServer();
     }
-    await client.startCodeServer();
-    await client.waitForCodeServer();
+    await client.startCodeServer(authMode);
+    await client.waitForCodeServer(authMode);
 
     return issuePreview();
   };

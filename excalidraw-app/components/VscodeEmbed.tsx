@@ -68,6 +68,7 @@ export const VscodeEmbed = ({
   sessionEndpoint: string;
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
+  // Keep the preview capability in runtime state; the scene stores sessionEndpoint.
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [message, setMessage] = useState("正在连接 VS Code 服务…");
 
@@ -142,7 +143,7 @@ export const VscodeEmbed = ({
             ? "模拟服务已连接；未启动云端编辑器。"
             : data.provider === "local-code-server"
             ? "本地认证网关已连接；请依次完成网关与 code-server 的密码验证。"
-            : "OpenLabs 预览已返回；请在编辑器页面完成身份验证。",
+            : "OpenLabs 预览已返回；正在加载云端编辑器。",
         );
 
         if (refreshTimer !== undefined) {
