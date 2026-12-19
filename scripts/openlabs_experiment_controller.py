@@ -1366,7 +1366,7 @@ def _control_loop(token: str, env_file: str | None, state_dir: Path, budget_seco
         raise
     print(f"WATCHDOG_STARTED: pid={watchdog.pid}; runtime metadata only in {state_dir}")
     try:
-        hostname, expires_at = _run_automatic_setup(
+        hostname, expires_at, _initial_preview_url = _run_automatic_setup(
             client, token, env_file, state_dir
         )
         print(

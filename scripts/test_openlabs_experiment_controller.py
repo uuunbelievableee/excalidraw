@@ -5,8 +5,10 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTROLLER = ROOT / "scripts" / "openlabs_experiment_controller.py"
@@ -28,6 +30,65 @@ def wait_for_phase(state_file: Path, phases: set[str], timeout: float = 6.0) -> 
 
 
 class DetachedWatchdogTests(unittest.TestCase):
+    def test_control_loop_accepts_automatic_setup_result(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import openlabs_experiment_controller as controller
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_dir = Path(temp_dir) / "runtime"
+            state_dir.mkdir()
+            client = Mock()
+            client.token = "plk_TEST_FIXTURE"
+            watchdog = Mock()
+            watchdog.pid = 1234
+            watchdog.poll.return_value = 0
+            watchdog.returncode = 0
+            setup_result = (
+                "preview.example.test",
+                "2030-01-02T03:04:05Z",
+                "https://preview.example.test/?capability=fixture",
+            )
+            output = StringIO()
+            with (
+                patch("openlabs_experiment_controller.OpenLabs", return_value=client),
+                patch("openlabs_experiment_controller.validate_local_services"),
+                patch(
+                    "openlabs_experiment_controller._snapshot",
+                    return_value={
+                        "createdAt": EXPECTED,
+                        "state": "started",
+                        "usedSeconds": 10,
+                        "limitSeconds": 900,
+                        "remainingSeconds": 890,
+                    },
+                ),
+                patch(
+                    "openlabs_experiment_controller.start_watchdog",
+                    return_value=watchdog,
+                ),
+                patch("openlabs_experiment_controller._wait_watchdog_ready"),
+                patch(
+                    "openlabs_experiment_controller._run_automatic_setup",
+                    return_value=setup_result,
+                ) as setup,
+                patch(
+                    "openlabs_experiment_controller._request_watchdog_stop"
+                ) as request_stop,
+                redirect_stdout(output),
+            ):
+                result = controller._control_loop(
+                    "plk_TEST_FIXTURE",
+                    "/private/tmp/local.env",
+                    state_dir,
+                    600,
+                    300,
+                )
+
+            self.assertEqual(result, 0)
+            setup.assert_called_once()
+            request_stop.assert_not_called()
+            self.assertIn("LOCAL_SERVICES_READY", output.getvalue())
+
     def test_macos_manual_action_reminder_uses_notification_and_sound(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         import openlabs_experiment_controller as controller
