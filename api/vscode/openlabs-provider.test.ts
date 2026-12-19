@@ -40,6 +40,90 @@ const openLabsEnvironment = {
 };
 
 describe("OpenLabs session provider (offline)", () => {
+  it.each(["open", "refresh"] as const)(
+    "reuses the controller-validated preview once for the first %s lease",
+    async (action) => {
+      const seededPreview = {
+        url: "https://seeded.preview.openlabs.example/?capability=seeded-fixture",
+        port: 8080 as const,
+        expiresAt: futureExpiry(),
+      };
+      const client = createClient({
+        createCodeServerPreview: vi.fn().mockResolvedValue({
+          url: "https://rotated.preview.openlabs.example/?capability=new-fixture",
+          port: 8080,
+          expiresAt: futureExpiry(),
+        }),
+      });
+      const provider = createOpenLabsSessionProvider(
+        client,
+        sandboxCreatedAt,
+        true,
+        false,
+        "password",
+        seededPreview,
+      );
+
+      await expect(provider[action]()).resolves.toMatchObject({
+        previewUrl: seededPreview.url,
+      });
+      expect(client.createCodeServerPreview).not.toHaveBeenCalled();
+
+      await expect(provider.refresh()).resolves.toMatchObject({
+        previewUrl:
+          "https://rotated.preview.openlabs.example/?capability=new-fixture",
+      });
+      expect(client.createCodeServerPreview).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("passes the one-use validated preview through to the exact-host gateway lease", async () => {
+    const seededPreview = {
+      url: "https://seeded.preview.openlabs.example/?capability=seeded-fixture",
+      port: 8080 as const,
+      expiresAt: futureExpiry(),
+    };
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({
+        url,
+        method,
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      if (url === "https://editor.l1.test/_control/lease") {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify(startedSandbox), { status: 200 });
+    });
+    const provider = getVscodeSessionProvider(
+      {
+        ...openLabsEnvironment,
+        VSCODE_SESSION_PROVIDER: "openlabs-gateway",
+        VSCODE_GATEWAY_CONTROL_URL: "https://editor.l1.test/_control/lease",
+        VSCODE_GATEWAY_PUBLIC_URL: "https://editor.l1.test/",
+        VSCODE_GATEWAY_CONTROL_TOKEN: "synthetic-control-secret",
+        OPENLABS_INITIAL_PREVIEW_URL: seededPreview.url,
+        OPENLABS_INITIAL_PREVIEW_EXPIRES_AT: seededPreview.expiresAt,
+      },
+      fetchImpl,
+    );
+
+    await expect(provider.refresh()).resolves.toMatchObject({
+      provider: "same-site-gateway",
+      previewUrl: "https://editor.l1.test/",
+      expiresAt: seededPreview.expiresAt,
+    });
+    expect(calls.map(({ url }) => url)).toEqual([
+      "https://openlabs.live/api/builder-sandbox/v1/sandbox",
+      "https://editor.l1.test/_control/lease",
+    ]);
+    expect(JSON.parse(calls[1].body ?? "{}").previewUrl).toBe(
+      seededPreview.url,
+    );
+  });
+
   it("labels Provider and preview-signing failures without preserving details", async () => {
     const providerFailure = createOpenLabsSessionProvider(
       createClient({

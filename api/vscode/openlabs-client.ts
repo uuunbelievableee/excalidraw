@@ -353,10 +353,13 @@ export const createOpenLabsSessionProvider = (
   lifecycleEnabled = false,
   allowNewSandbox = false,
   authMode: OpenLabsCodeServerAuthMode = "password",
+  initialPreview?: OpenLabsPreview,
 ): import("./session-service").VscodeSessionProvider => {
+  let nextPreview = initialPreview;
   const issuePreview = async () => {
     try {
-      const preview = await client.createCodeServerPreview();
+      const preview = nextPreview ?? (await client.createCodeServerPreview());
+      nextPreview = undefined;
       const expiresAt =
         typeof preview.expiresAt === "string"
           ? Date.parse(preview.expiresAt)

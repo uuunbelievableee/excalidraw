@@ -221,11 +221,15 @@ class DetachedWatchdogTests(unittest.TestCase):
                 ),
                 patch("openlabs_experiment_controller._notify_operator"),
             ):
-                hostname, expiry = _run_automatic_setup(
+                hostname, expiry, preview_url = _run_automatic_setup(
                     client, "plk_TEST_FIXTURE", str(env_file), state_dir
                 )
             self.assertEqual(hostname, "lease-17.preview.openlabs.live")
             self.assertEqual(expiry, "2030-01-02T03:04:05Z")
+            self.assertEqual(
+                preview_url,
+                "https://lease-17.preview.openlabs.live/?capability=fixture",
+            )
             self.assertEqual(
                 sum(call[1] == "/sandbox" and call[0] == "POST" for call in client.calls),
                 1,
@@ -235,6 +239,7 @@ class DetachedWatchdogTests(unittest.TestCase):
                 1,
             )
             start_services.assert_called_once()
+            self.assertEqual(start_services.call_args.args[3:], (preview_url, expiry))
             self.assertIn(
                 "OPENLABS_PREVIEW_HOSTS=lease-17.preview.openlabs.live",
                 env_file.read_text(encoding="utf-8"),
@@ -243,6 +248,7 @@ class DetachedWatchdogTests(unittest.TestCase):
                 encoding="utf-8"
             )
             self.assertNotIn("capability", controller_result)
+            self.assertNotIn("capability", env_file.read_text(encoding="utf-8"))
             self.assertNotIn("plk_TEST_FIXTURE", controller_result)
 
     def test_manual_stop_request_uses_same_single_stop_path(self):
@@ -333,7 +339,11 @@ class DetachedWatchdogTests(unittest.TestCase):
             )
             with patch("openlabs_experiment_controller.subprocess.Popen", return_value=FakeProcess()) as popen:
                 launch_local_vite(
-                    "plk_PRIVATE_TEST_FIXTURE", str(env_file), str(diagnostics)
+                    "plk_PRIVATE_TEST_FIXTURE",
+                    str(env_file),
+                    str(diagnostics),
+                    "https://lease.synthetic.invalid/?capability=one-use",
+                    "2030-01-02T03:04:05Z",
                 )
             command = popen.call_args.args[0]
             child_env = popen.call_args.kwargs["env"]
@@ -342,6 +352,16 @@ class DetachedWatchdogTests(unittest.TestCase):
             self.assertEqual(child_env["VSCODE_SESSION_PROVIDER"], "openlabs-gateway")
             self.assertEqual(child_env["OPENLABS_ALLOW_NEW_SANDBOX"], "false")
             self.assertEqual(child_env["OPENLABS_CODE_SERVER_AUTH_MODE"], "password")
+            self.assertEqual(
+                child_env["OPENLABS_INITIAL_PREVIEW_URL"],
+                "https://lease.synthetic.invalid/?capability=one-use",
+            )
+            self.assertEqual(
+                child_env["OPENLABS_INITIAL_PREVIEW_EXPIRES_AT"],
+                "2030-01-02T03:04:05Z",
+            )
+            self.assertNotIn("capability=one-use", " ".join(command))
+            self.assertNotIn("capability=one-use", env_file.read_text(encoding="utf-8"))
             self.assertEqual(
                 child_env["VSCODE_GATEWAY_CONTROL_CA_FILE"],
                 "/tmp/test-gateway-ca.pem",
@@ -435,8 +455,12 @@ class DetachedWatchdogTests(unittest.TestCase):
                 }
 
         client = Client()
-        hostname, expiry = issue_preview(client)
+        hostname, expiry, preview_url = issue_preview(client)
         self.assertEqual(hostname, "lease-17.preview.openlabs.live")
+        self.assertEqual(
+            preview_url,
+            "https://lease-17.preview.openlabs.live/?capability=fixture",
+        )
         self.assertNotIn("capability", hostname + expiry)
         self.assertEqual(
             client.asserted_preview_request,
@@ -537,6 +561,16 @@ class DetachedWatchdogTests(unittest.TestCase):
             lines["VSCODE_SESSION_ORIGIN"] = "https://other.l1.test:3000"
             config.write_text("\n".join(f"{k}={v}" for k, v in lines.items()))
             with self.assertRaisesRegex(RuntimeError, "local_origin_configuration_mismatch"):
+                validate_local_services(str(config))
+
+            lines["VSCODE_SESSION_ORIGIN"] = "https://localhost:3000"
+            lines["OPENLABS_INITIAL_PREVIEW_URL"] = (
+                "https://lease.preview.openlabs.live/?capability=fixture"
+            )
+            config.write_text("\n".join(f"{k}={v}" for k, v in lines.items()))
+            with self.assertRaisesRegex(
+                RuntimeError, "initial_preview_must_not_be_persisted"
+            ):
                 validate_local_services(str(config))
 
     def test_vite_rejects_token_in_environment_file(self):

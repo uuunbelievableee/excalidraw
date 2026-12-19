@@ -122,8 +122,8 @@ def start_existing(client: Any, timeout: int = 60) -> dict[str, Any]:
     raise RuntimeError("resume_not_confirmed")
 
 
-def issue_preview(client: Any) -> tuple[str, str]:
-    """Sign port 8080 and return only its validated host and expiry."""
+def issue_preview(client: Any) -> tuple[str, str, str]:
+    """Sign port 8080 and return validated host, expiry, and in-memory URL."""
     if _snapshot(client)["state"] != "started":
         raise RuntimeError("preview_requires_started_pinned_sandbox")
     result = client._call("POST", "/sandbox/preview", {"port": 8080})
@@ -163,7 +163,11 @@ def issue_preview(client: Any) -> tuple[str, str]:
             raise ValueError("preview_response_invalid")
     except (AttributeError, TypeError, ValueError, OverflowError):
         raise RuntimeError("preview_response_invalid")
-    return host.lower(), expires_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return (
+        host.lower(),
+        expires_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        url,
+    )
 
 
 def copy_existing_code_server_password(client: Any) -> None:
@@ -891,10 +895,14 @@ def launch_local_vite(
     token: str,
     env_file: str,
     diagnostic_file: str | None = None,
+    initial_preview_url: str | None = None,
+    initial_preview_expires_at: str | None = None,
 ) -> subprocess.Popen:
     file_env = _load_env_file(env_file)
     if "OPENLABS_TOKEN" in file_env:
         raise RuntimeError("env_file_must_not_contain_openlabs_token")
+    if (initial_preview_url is None) != (initial_preview_expires_at is None):
+        raise RuntimeError("initial_preview_incomplete")
     env = {
         key: value
         for key, value in os.environ.items()
@@ -944,6 +952,9 @@ def launch_local_vite(
             ),
         }
     )
+    if initial_preview_url is not None and initial_preview_expires_at is not None:
+        env["OPENLABS_INITIAL_PREVIEW_URL"] = initial_preview_url
+        env["OPENLABS_INITIAL_PREVIEW_EXPIRES_AT"] = initial_preview_expires_at
     if diagnostic_file:
         env["VSCODE_SESSION_DIAGNOSTIC_FILE"] = diagnostic_file
     repo_root = Path(__file__).resolve().parent.parent
@@ -970,6 +981,11 @@ def validate_local_services(env_file: str) -> None:
     values = _load_env_file(env_file)
     if "OPENLABS_TOKEN" in values:
         raise RuntimeError("env_file_must_not_contain_openlabs_token")
+    if {
+        "OPENLABS_INITIAL_PREVIEW_URL",
+        "OPENLABS_INITIAL_PREVIEW_EXPIRES_AT",
+    } & values.keys():
+        raise RuntimeError("initial_preview_must_not_be_persisted")
     required_values = (
         "VSCODE_SESSION_ORIGIN",
         "VSCODE_SESSION_ACCESS_KEY",
@@ -1191,7 +1207,11 @@ def record_owned_process(state_dir: Path, process: subprocess.Popen, filename: s
 
 
 def _start_local_services(
-    token: str, env_file: str, state_dir: Path
+    token: str,
+    env_file: str,
+    state_dir: Path,
+    initial_preview_url: str,
+    initial_preview_expires_at: str,
 ) -> None:
     values = _load_env_file(env_file)
     if not values.get("OPENLABS_PREVIEW_HOSTS", "").strip():
@@ -1219,7 +1239,13 @@ def _start_local_services(
         values["VSCODE_GATEWAY_CONTROL_CA_FILE"],
         timeout=10,
     )
-    vite_process = launch_local_vite(token, env_file, str(diagnostic_file))
+    vite_process = launch_local_vite(
+        token,
+        env_file,
+        str(diagnostic_file),
+        initial_preview_url,
+        initial_preview_expires_at,
+    )
     record_owned_process(
         state_dir,
         vite_process,
@@ -1239,7 +1265,7 @@ def _run_automatic_setup(
     token: str,
     env_file: str,
     state_dir: Path,
-) -> tuple[str, str]:
+) -> tuple[str, str, str]:
     _write_controller_result(state_dir, "sandbox_start")
     try:
         started = start_existing(client)
@@ -1252,7 +1278,7 @@ def _run_automatic_setup(
 
     _write_controller_result(state_dir, "preview_validation")
     try:
-        hostname, expires_at = issue_preview(client)
+        hostname, expires_at, initial_preview_url = issue_preview(client)
     except Exception:
         _write_controller_result(
             state_dir, "failed", failure_stage="preview_validation"
@@ -1273,7 +1299,13 @@ def _run_automatic_setup(
     )
 
     try:
-        _start_local_services(token, env_file, state_dir)
+        _start_local_services(
+            token,
+            env_file,
+            state_dir,
+            initial_preview_url,
+            expires_at,
+        )
     except Exception:
         _write_controller_result(
             state_dir, "failed", failure_stage="local_services"
@@ -1296,7 +1328,7 @@ def _run_automatic_setup(
     if not board_opened:
         instruction = f"Open {board_url} in Chrome. " + instruction
     _notify_operator("AI Builder L1: manual acceptance", instruction)
-    return hostname, expires_at
+    return hostname, expires_at, initial_preview_url
 
 
 def _control_loop(token: str, env_file: str | None, state_dir: Path, budget_seconds: int, reserve_seconds: int) -> int:

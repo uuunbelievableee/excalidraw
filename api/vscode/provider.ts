@@ -40,6 +40,17 @@ export const getVscodeSessionProvider = (
   fetchImpl?: typeof fetch,
 ): VscodeSessionProvider => {
   const mode = environment.VSCODE_SESSION_PROVIDER ?? "mock";
+  const hasInitialPreview =
+    environment.OPENLABS_INITIAL_PREVIEW_URL !== undefined ||
+    environment.OPENLABS_INITIAL_PREVIEW_EXPIRES_AT !== undefined;
+  if (
+    hasInitialPreview &&
+    (!environment.OPENLABS_INITIAL_PREVIEW_URL ||
+      !environment.OPENLABS_INITIAL_PREVIEW_EXPIRES_AT ||
+      mode !== "openlabs-gateway")
+  ) {
+    return unavailableProvider;
+  }
   const expectedSandboxCreatedAt =
     environment.OPENLABS_EXPECTED_SANDBOX_CREATED_AT;
   const allowNewSandbox = environment.OPENLABS_ALLOW_NEW_SANDBOX === "true";
@@ -90,6 +101,13 @@ export const getVscodeSessionProvider = (
       true,
       allowNewSandbox,
       authMode as OpenLabsCodeServerAuthMode,
+      hasInitialPreview
+        ? {
+            url: environment.OPENLABS_INITIAL_PREVIEW_URL!,
+            expiresAt: environment.OPENLABS_INITIAL_PREVIEW_EXPIRES_AT!,
+            port: 8080,
+          }
+        : undefined,
     );
     if (mode === "openlabs-gateway") {
       return createGatewaySessionProvider(

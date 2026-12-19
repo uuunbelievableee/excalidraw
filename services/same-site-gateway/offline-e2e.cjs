@@ -290,6 +290,18 @@ const tlsUpgradeStatus = (options, ca) =>
       shapeRequestId,
     );
     assert.equal(acceptedShape.status, 204);
+    const rotatedHost = `next-${syntheticDaytonaHost}`;
+    const rotatedPreview = JSON.stringify({
+      ...JSON.parse(actualShapeBody),
+      previewUrl: `https://${rotatedHost}/p/fixed/?cap=second-synthetic-only`,
+    });
+    const rotatedPreviewRequestId = "9".repeat(32);
+    const rotatedPreviewRejected = await postLease(
+      rotatedPreview,
+      undefined,
+      rotatedPreviewRequestId,
+    );
+    assert.equal(rotatedPreviewRejected.status, 400);
     const control = await postLease(leaseBody, undefined, "2".repeat(32));
     assert.equal(control.status, 204);
     const invalidHostLease = JSON.stringify({
@@ -337,6 +349,10 @@ const tlsUpgradeStatus = (options, ca) =>
       leaseDiagnostics.map((entry) => [entry.requestId, entry]),
     );
     assert.equal(eventByRequestId.get(shapeRequestId)?.reason, "accepted");
+    assert.equal(
+      eventByRequestId.get(rotatedPreviewRequestId)?.reason,
+      "preview_host_not_allowed",
+    );
     assert.equal(
       eventByRequestId.get("3".repeat(32))?.reason,
       "preview_host_not_allowed",
@@ -601,6 +617,8 @@ const tlsUpgradeStatus = (options, ca) =>
         pinnedStopRevocation: true,
         correlatedLeaseDiagnostics: true,
         nonSensitiveDaytonaPreviewShape: true,
+        changedPreviewHostRejectedExactly: true,
+        seededPreviewLeaseAccepted: true,
         renewalKeepsIframeAndCookie: true,
         syntheticUpstreamOnly: true,
       }),

@@ -45,6 +45,13 @@ const vscodeSessionApiPlugin = (
       ? { VSCODE_SESSION_PROVIDER: "unavailable" }
       : environment,
   );
+  // The prevalidated signed preview is a one-use bootstrap value. The
+  // provider keeps it only in memory; do not leave it in the server process
+  // environment after initialization.
+  delete process.env.OPENLABS_INITIAL_PREVIEW_URL;
+  delete process.env.OPENLABS_INITIAL_PREVIEW_EXPIRES_AT;
+  delete environment.OPENLABS_INITIAL_PREVIEW_URL;
+  delete environment.OPENLABS_INITIAL_PREVIEW_EXPIRES_AT;
   const writeDiagnostic = (
     event:
       | {
@@ -610,6 +617,9 @@ export default defineConfig(({ mode }) => {
         OPENLABS_TOKEN: process.env.OPENLABS_TOKEN,
         OPENLABS_EXPECTED_SANDBOX_CREATED_AT:
           process.env.OPENLABS_EXPECTED_SANDBOX_CREATED_AT,
+        OPENLABS_INITIAL_PREVIEW_URL: process.env.OPENLABS_INITIAL_PREVIEW_URL,
+        OPENLABS_INITIAL_PREVIEW_EXPIRES_AT:
+          process.env.OPENLABS_INITIAL_PREVIEW_EXPIRES_AT,
         OPENLABS_SANDBOX_LIFECYCLE_ENABLED:
           process.env.OPENLABS_SANDBOX_LIFECYCLE_ENABLED,
         OPENLABS_ALLOW_NEW_SANDBOX: process.env.OPENLABS_ALLOW_NEW_SANDBOX,
