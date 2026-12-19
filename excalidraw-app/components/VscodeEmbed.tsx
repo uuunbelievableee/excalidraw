@@ -4,7 +4,7 @@ type SessionAction = "open" | "refresh";
 
 type SessionResponse = {
   status: "ready";
-  provider: "mock" | "openlabs" | "local-code-server";
+  provider: "mock" | "openlabs" | "local-code-server" | "same-site-gateway";
   previewUrl: string;
   expiresAt: string;
 };
@@ -19,7 +19,8 @@ const isSessionResponse = (value: unknown): value is SessionResponse => {
     session.status === "ready" &&
     (session.provider === "mock" ||
       session.provider === "openlabs" ||
-      session.provider === "local-code-server") &&
+      session.provider === "local-code-server" ||
+      session.provider === "same-site-gateway") &&
     typeof session.previewUrl === "string" &&
     typeof session.expiresAt === "string"
   );
@@ -143,6 +144,8 @@ export const VscodeEmbed = ({
             ? "模拟服务已连接；未启动云端编辑器。"
             : data.provider === "local-code-server"
             ? "本地认证网关已连接；请依次完成网关与 code-server 的密码验证。"
+            : data.provider === "same-site-gateway"
+            ? "受保护网关已连接；请先完成网关访问验证，再使用 code-server 密码登录。"
             : "OpenLabs 预览已返回；正在加载云端编辑器。",
         );
 

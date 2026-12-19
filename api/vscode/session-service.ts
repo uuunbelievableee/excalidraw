@@ -1,7 +1,7 @@
 export type VscodeSessionAction = "open" | "refresh";
 
 export type VscodeSession = {
-  provider: "mock" | "openlabs" | "local-code-server";
+  provider: "mock" | "openlabs" | "local-code-server" | "same-site-gateway";
   previewUrl: string;
   expiresAt: string;
 };
@@ -91,7 +91,8 @@ const isValidSession = (value: unknown): value is VscodeSession => {
   const isKnownProvider =
     value.provider === "mock" ||
     value.provider === "openlabs" ||
-    value.provider === "local-code-server";
+    value.provider === "local-code-server" ||
+    value.provider === "same-site-gateway";
   const isSafeUrl =
     value.provider === "local-code-server"
       ? isSafeLocalCodeServerPreviewUrl(value.previewUrl)
@@ -106,8 +107,9 @@ const isValidSession = (value: unknown): value is VscodeSession => {
 };
 
 /**
- * Provider-neutral session endpoint logic. Mock, loopback code-server, and
- * OpenLabs adapters share this contract without exposing command input.
+ * Provider-neutral session endpoint logic. Mock, loopback code-server,
+ * OpenLabs, and the same-site gateway share this contract without exposing
+ * command input.
  */
 export const handleVscodeSessionRequest = async (
   method: string | undefined,

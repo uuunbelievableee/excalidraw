@@ -56,6 +56,28 @@ describe("mock VS Code session API", () => {
     });
   });
 
+  it("accepts an HTTPS same-site gateway origin for the offline scheme B prototype", async () => {
+    const provider: VscodeSessionProvider = {
+      open: vi.fn().mockResolvedValue({
+        provider: "same-site-gateway",
+        previewUrl: "https://editor.example.test/",
+        expiresAt: futureExpiry(),
+      }),
+      refresh: vi.fn(),
+    };
+
+    await expect(
+      handleVscodeSessionRequest("POST", { action: "open" }, provider),
+    ).resolves.toMatchObject({
+      statusCode: 200,
+      body: {
+        status: "ready",
+        provider: "same-site-gateway",
+        previewUrl: "https://editor.example.test/",
+      },
+    });
+  });
+
   it.each([
     null,
     [],

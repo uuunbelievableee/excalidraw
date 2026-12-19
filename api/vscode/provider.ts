@@ -7,6 +7,7 @@ import {
   mockVscodeSessionProvider,
   type VscodeSessionProvider,
 } from "./session-service.js";
+import { createGatewaySessionProvider } from "./gateway-provider.js";
 
 const unavailableProvider: VscodeSessionProvider = {
   async open() {
@@ -68,7 +69,10 @@ export const getVscodeSessionProvider = (
   }
 
   if (
-    mode !== "openlabs" ||
+    (mode !== "openlabs" && mode !== "openlabs-gateway") ||
+    (mode === "openlabs-gateway" && !expectedSandboxCreatedAt) ||
+    (mode === "openlabs-gateway" &&
+      (authMode !== "password" || allowNewSandbox)) ||
     !environment.OPENLABS_TOKEN ||
     (!expectedSandboxCreatedAt && !allowNewSandbox) ||
     environment.OPENLABS_SANDBOX_LIFECYCLE_ENABLED !== "true" ||
@@ -80,13 +84,26 @@ export const getVscodeSessionProvider = (
 
   try {
     // Require an explicit editor access-control mode.
-    return createOpenLabsSessionProvider(
+    const openLabsProvider = createOpenLabsSessionProvider(
       new OpenLabsSandboxClient(environment.OPENLABS_TOKEN, fetchImpl),
       expectedSandboxCreatedAt,
       true,
       allowNewSandbox,
       authMode as OpenLabsCodeServerAuthMode,
     );
+    if (mode === "openlabs-gateway") {
+      return createGatewaySessionProvider(
+        openLabsProvider,
+        {
+          controlUrl: environment.VSCODE_GATEWAY_CONTROL_URL,
+          publicUrl: environment.VSCODE_GATEWAY_PUBLIC_URL,
+          controlToken: environment.VSCODE_GATEWAY_CONTROL_TOKEN,
+          expectedSandboxCreatedAt,
+        },
+        fetchImpl,
+      );
+    }
+    return openLabsProvider;
   } catch {
     return unavailableProvider;
   }

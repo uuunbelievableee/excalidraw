@@ -1,0 +1,528 @@
+#!/usr/bin/env node
+// Full browser regression for the deployable gateway, using synthetic fixtures only.
+const assert = require("node:assert/strict");
+const { createHash, X509Certificate } = require("node:crypto");
+const { execFileSync, spawn } = require("node:child_process");
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const https = require("node:https");
+const path = require("node:path");
+const os = require("node:os");
+const { chromium } = require("playwright");
+
+const root = path.resolve(__dirname, "../..");
+const temp = mkdtempSync(path.join(os.tmpdir(), "scheme-b-deploy-e2e-"));
+const secrets = {
+  access: "fixture-access-password-2026",
+  control: "fixture-control-secret-2026-long",
+  code: "fixture-code-password-2026",
+  capability: "fixture-preview-capability",
+};
+const createdAt = "2026-12-14T18:35:59.828644+00:00";
+const browserEvents = [];
+const upstreamEvents = [];
+let browser;
+let gatewayProcess;
+let board;
+let upstream;
+const listen = (server) =>
+  new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve(server.address().port));
+  });
+const close = (server) =>
+  new Promise((resolve) => server?.close(() => resolve()));
+const tlsRequest = (options, data, ca) =>
+  new Promise((resolve, reject) => {
+    const req = https.request({ ...options, ca }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () =>
+        resolve({
+          status: res.statusCode,
+          body: Buffer.concat(chunks).toString(),
+        }),
+      );
+    });
+    req.on("error", reject);
+    if (data) req.write(data);
+    req.end();
+  });
+const tlsUpgradeStatus = (options, ca) =>
+  new Promise((resolve, reject) => {
+    const req = https.request({ ...options, ca });
+    req.once("response", (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.once("upgrade", (_res, socket) => {
+      socket.destroy();
+      resolve(101);
+    });
+    req.once("error", reject);
+    req.end();
+  });
+
+(async () => {
+  try {
+    const keyFile = path.join(temp, "key.pem");
+    const certFile = path.join(temp, "cert.pem");
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=board.l1.test",
+        "-addext",
+        "subjectAltName=DNS:board.l1.test,DNS:editor.l1.test,DNS:preview.l1.test",
+        "-keyout",
+        keyFile,
+        "-out",
+        certFile,
+      ],
+      { stdio: "ignore" },
+    );
+    const cert = readFileSync(certFile);
+    const key = readFileSync(keyFile);
+    const pin = createHash("sha256")
+      .update(
+        new X509Certificate(cert).publicKey.export({
+          type: "spki",
+          format: "der",
+        }),
+      )
+      .digest("base64");
+    const dnsMap = path.join(temp, "resolver.cjs");
+    writeFileSync(
+      dnsMap,
+      `const dns=require('node:dns');const old=dns.lookup;dns.lookup=(host,opts,cb)=>{if(typeof opts==='function'){cb=opts;opts={};}if(['board.l1.test','editor.l1.test','preview.l1.test'].includes(host))return process.nextTick(cb,null,opts&&opts.all?[{address:'127.0.0.1',family:4}]:'127.0.0.1',4);return old(host,opts,cb);};`,
+    );
+
+    const leasePrefix = "/p/fixed/";
+    const codeCookie = "offline-code-session";
+    const ws = new (require("ws").WebSocketServer)({ noServer: true });
+    upstream = https.createServer({ key, cert }, (req, res) => {
+      const url = new URL(req.url, "https://preview.l1.test");
+      if (
+        !url.pathname.startsWith(leasePrefix) ||
+        url.searchParams.get("cap") !== secrets.capability
+      ) {
+        res.writeHead(403);
+        return res.end();
+      }
+      if (url.pathname === `${leasePrefix}login` && req.method === "POST") {
+        let body = "";
+        req.on("data", (x) => (body += x));
+        req.on("end", () => {
+          if (new URLSearchParams(body).get("password") !== secrets.code) {
+            res.writeHead(401);
+            return res.end("wrong code password");
+          }
+          res.writeHead(302, {
+            Location: "./",
+            "Set-Cookie": `code-server-session=${codeCookie}; Path=/p/fixed/; HttpOnly; SameSite=Lax`,
+          });
+          res.end();
+        });
+        return;
+      }
+      if (
+        url.pathname === `${leasePrefix}workbench.js` &&
+        req.method === "GET"
+      ) {
+        res.writeHead(200, {
+          "Content-Type": "application/javascript; charset=utf-8",
+        });
+        return res.end(
+          `const s=new WebSocket('wss://'+location.host+'/ws');s.onopen=()=>s.send('fixture-ping');s.onmessage=e=>document.querySelector('#ready').dataset.ws=e.data;`,
+        );
+      }
+      if (url.pathname === leasePrefix && req.method === "GET") {
+        if (
+          (req.headers.cookie ?? "").includes(
+            `code-server-session=${codeCookie}`,
+          )
+        ) {
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Security-Policy":
+              "default-src 'self'; frame-ancestors 'none'",
+          });
+          return res.end(
+            `<!doctype html><p id="ready">WORKBENCH_READY</p><script src="/workbench.js"></script>`,
+          );
+        }
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        return res.end(
+          `<!doctype html><form method="post" action="login"><label>Code-server password<input name="password" type="password"></label><button>Sign in</button></form>`,
+        );
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    upstream.on("upgrade", (req, socket, head) => {
+      upstreamEvents.push({
+        path: new URL(req.url, "https://preview.l1.test").pathname,
+        cookie: Boolean(req.headers.cookie?.includes(codeCookie)),
+      });
+      ws.handleUpgrade(req, socket, head, (connection) => {
+        const cookieOk = (req.headers.cookie ?? "").includes(
+          `code-server-session=${codeCookie}`,
+        );
+        connection.on("message", (data) =>
+          connection.send(cookieOk ? `echo:${data}` : "missing-cookie"),
+        );
+      });
+    });
+    const previewPort = await listen(upstream);
+    const leaseUrl = `https://preview.l1.test:${previewPort}${leasePrefix}?cap=${secrets.capability}`;
+
+    board = https.createServer({ key, cert }, (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      res.end(
+        `<iframe title="editor" sandbox="allow-scripts allow-forms allow-same-origin" src="https://editor.l1.test:${gatewayPort}/"></iframe>`,
+      );
+    });
+    const boardPort = await listen(board);
+    const gatewayPort = await new Promise((resolve, reject) => {
+      const net = require("node:net").createServer();
+      net.once("error", reject);
+      net.listen(0, "127.0.0.1", () => {
+        const port = net.address().port;
+        net.close(() => resolve(port));
+      });
+    });
+    // Board server needs its iframe URL after the gateway port is reserved.
+    board.removeAllListeners("request");
+    board.on("request", (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      res.end(
+        `<iframe title="editor" sandbox="allow-scripts allow-forms allow-same-origin" src="https://editor.l1.test:${gatewayPort}/"></iframe>`,
+      );
+    });
+
+    const gatewayHost = `editor.l1.test:${gatewayPort}`;
+    gatewayProcess = spawn(
+      process.execPath,
+      [path.join(__dirname, "server.mjs")],
+      {
+        cwd: root,
+        env: {
+          ...process.env,
+          NODE_OPTIONS: `--require=${dnsMap}`,
+          NODE_EXTRA_CA_CERTS: certFile,
+          GATEWAY_BIND_HOST: "127.0.0.1",
+          GATEWAY_PORT: String(gatewayPort),
+          GATEWAY_PUBLIC_HOST: gatewayHost,
+          GATEWAY_BOARD_ORIGIN: `https://board.l1.test:${boardPort}`,
+          TLS_KEY_FILE: keyFile,
+          TLS_CERT_FILE: certFile,
+          OPENLABS_PREVIEW_HOSTS: "preview.l1.test",
+          OPENLABS_EXPECTED_SANDBOX_CREATED_AT: createdAt,
+          VSCODE_GATEWAY_CONTROL_TOKEN: secrets.control,
+          VSCODE_GATEWAY_ACCESS_PASSWORD: secrets.access,
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let serverOutput = "";
+    gatewayProcess.stdout.on("data", (chunk) => (serverOutput += chunk));
+    gatewayProcess.stderr.on("data", (chunk) => (serverOutput += chunk));
+    const readyDeadline = Date.now() + 8000;
+    while (
+      !serverOutput.includes("same-site gateway listening") &&
+      Date.now() < readyDeadline
+    )
+      await new Promise((r) => setTimeout(r, 40));
+    assert.match(serverOutput, /same-site gateway listening/);
+
+    const leaseBody = JSON.stringify({
+      action: "open",
+      sandboxCreatedAt: createdAt,
+      previewUrl: leaseUrl,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      port: 8080,
+    });
+    const control = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "POST",
+        path: "/_control/lease",
+        headers: {
+          Host: gatewayHost,
+          Authorization: `Bearer ${secrets.control}`,
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(leaseBody),
+        },
+      },
+      leaseBody,
+      cert,
+    );
+    assert.equal(control.status, 204);
+    const deniedControl = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "POST",
+        path: "/_control/lease",
+        headers: {
+          Host: gatewayHost,
+          Authorization: "Bearer wrong",
+          "Content-Length": 0,
+        },
+      },
+      null,
+      cert,
+    );
+    assert.equal(deniedControl.status, 403);
+
+    const executablePath =
+      process.env.CHROME_EXECUTABLE_PATH ||
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+    browser = await chromium.launch({
+      executablePath,
+      args: [
+        "--no-proxy-server",
+        `--host-resolver-rules=MAP board.l1.test 127.0.0.1,MAP editor.l1.test 127.0.0.1,MAP preview.l1.test 127.0.0.1`,
+        `--ignore-certificate-errors-spki-list=${pin}`,
+      ],
+    });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    page.on("console", (message) =>
+      browserEvents.push({
+        type: "console",
+        value: message.type(),
+        text: message.text().slice(0, 240),
+      }),
+    );
+    page.on("requestfailed", (request) =>
+      browserEvents.push({
+        type: "requestfailed",
+        url: new URL(request.url()).pathname,
+        error: request.failure()?.errorText,
+      }),
+    );
+    page.on("websocket", (socket) => {
+      browserEvents.push({
+        type: "websocket",
+        path: new URL(socket.url()).pathname,
+      });
+      socket.on("framereceived", (frame) =>
+        browserEvents.push({ type: "ws-frame", length: frame.payload.length }),
+      );
+      socket.on("socketerror", () => browserEvents.push({ type: "ws-error" }));
+    });
+    await page.goto(`https://board.l1.test:${boardPort}/`);
+    const frame = page.frameLocator('iframe[title="editor"]');
+    await frame.getByLabel("Gateway access password").fill(secrets.access);
+    await frame.getByRole("button", { name: "Continue" }).click();
+    await frame.getByLabel("Code-server password").fill(secrets.code);
+    await frame.getByRole("button", { name: "Sign in" }).click();
+    await frame.getByText("WORKBENCH_READY").waitFor();
+    await frame.locator("#ready").waitFor();
+    const editorFrame = page
+      .frames()
+      .find((item) => item.url().startsWith("https://editor.l1.test"));
+    await editorFrame
+      .waitForFunction(
+        () =>
+          document.querySelector("#ready")?.dataset.ws === "echo:fixture-ping",
+        null,
+        { timeout: 5000 },
+      )
+      .catch((error) => {
+        console.error(JSON.stringify({ browserEvents, upstreamEvents }));
+        throw error;
+      });
+    const cookies = await context.cookies(
+      `https://editor.l1.test:${gatewayPort}`,
+    );
+    const codeSession = cookies.find(
+      (item) => item.name === "code-server-session",
+    );
+    assert.ok(
+      codeSession?.httpOnly &&
+        codeSession.secure &&
+        codeSession.sameSite === "Lax" &&
+        codeSession.path === "/",
+    );
+    const gatewayCookiesForTests = await context.cookies(
+      `https://editor.l1.test:${gatewayPort}`,
+    );
+    const traversal = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "GET",
+        path: "/%2e%2e/private",
+        headers: {
+          Host: gatewayHost,
+          Cookie: gatewayCookiesForTests
+            .map((item) => `${item.name}=${item.value}`)
+            .join("; "),
+        },
+      },
+      null,
+      cert,
+    );
+    assert.equal(traversal.status, 400);
+    const wrongOrigin = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "POST",
+        path: "/_gateway/login",
+        headers: {
+          Host: gatewayHost,
+          Origin: "https://attacker.invalid",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Content-Length": 0,
+        },
+      },
+      null,
+      cert,
+    );
+    assert.equal(wrongOrigin.status, 403);
+    const wrongWsOrigin = await tlsUpgradeStatus(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "GET",
+        path: "/ws",
+        headers: {
+          Host: gatewayHost,
+          Origin: "https://attacker.invalid",
+          Connection: "Upgrade",
+          Upgrade: "websocket",
+          "Sec-WebSocket-Version": "13",
+          "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+        },
+      },
+      cert,
+    );
+    assert.equal(wrongWsOrigin, 403);
+    const oldFrameUrl = page
+      .frames()
+      .find((item) => item.url().startsWith("https://editor.l1.test"))
+      ?.url();
+    const refreshed = JSON.stringify({
+      action: "refresh",
+      sandboxCreatedAt: createdAt,
+      previewUrl: `https://preview.l1.test:${previewPort}/p/rotated/?cap=rotated-capability`,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      port: 8080,
+    });
+    const refreshResult = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "POST",
+        path: "/_control/lease",
+        headers: {
+          Host: gatewayHost,
+          Authorization: `Bearer ${secrets.control}`,
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(refreshed),
+        },
+      },
+      refreshed,
+      cert,
+    );
+    assert.equal(refreshResult.status, 204);
+    assert.equal(
+      page
+        .frames()
+        .find((item) => item.url().startsWith("https://editor.l1.test"))
+        ?.url(),
+      oldFrameUrl,
+    );
+    assert.equal(
+      (await context.cookies(`https://editor.l1.test:${gatewayPort}`)).find(
+        (item) => item.name === "code-server-session",
+      )?.value,
+      codeSession.value,
+    );
+    const revoke = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "POST",
+        path: "/_control/revoke",
+        headers: {
+          Host: gatewayHost,
+          Authorization: `Bearer ${secrets.control}`,
+          "Content-Length": 0,
+        },
+      },
+      null,
+      cert,
+    );
+    assert.equal(revoke.status, 204);
+    const gatewayCookies = await context.cookies(
+      `https://editor.l1.test:${gatewayPort}`,
+    );
+    const afterRevoke = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "GET",
+        path: "/",
+        headers: {
+          Host: gatewayHost,
+          Cookie: gatewayCookies
+            .map((item) => `${item.name}=${item.value}`)
+            .join("; "),
+        },
+      },
+      null,
+      cert,
+    );
+    assert.equal(afterRevoke.status, 503);
+    assert.ok(
+      !serverOutput.includes(secrets.control) &&
+        !serverOutput.includes(secrets.capability),
+    );
+    console.log(
+      JSON.stringify({
+        deploymentFormE2E: true,
+        iframeLogin: true,
+        codeServerLogin: true,
+        cookieSecureHttpOnlySameSiteLax: true,
+        cookiePathNormalized: true,
+        websocketEcho: true,
+        controlKeyRejected: true,
+        wrongHttpOriginRejected: true,
+        wrongWebSocketOriginRejected: true,
+        previewPathTraversalRejected: true,
+        pinnedStopRevocation: true,
+        renewalKeepsIframeAndCookie: true,
+        syntheticUpstreamOnly: true,
+      }),
+    );
+    await context.close();
+  } finally {
+    await browser?.close();
+    gatewayProcess?.kill("SIGTERM");
+    await close(board);
+    await close(upstream);
+    rmSync(temp, { recursive: true, force: true });
+  }
+})().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
