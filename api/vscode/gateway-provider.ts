@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { rootCertificates } from "node:tls";
+import { randomUUID } from "node:crypto";
 import type {
+  GatewayLeaseFailureReason,
+  SessionRequestContext,
   VscodeSession,
   VscodeSessionProvider,
 } from "./session-service.js";
@@ -30,7 +33,8 @@ const postGatewayLeaseWithCa = (
   controlToken: string,
   body: string,
   caFile: string,
-): Promise<void> =>
+  requestId: string,
+): Promise<number> =>
   new Promise((resolve, reject) => {
     const hostname = url.hostname.replace(/^\[|\]$/g, "");
     const agent = new HttpsAgent({
@@ -44,6 +48,7 @@ const postGatewayLeaseWithCa = (
           Authorization: `Bearer ${controlToken}`,
           "Content-Type": "application/json",
           "Content-Length": String(Buffer.byteLength(body)),
+          "X-Gateway-Request-Id": requestId,
         },
         // Keep the normal public roots and add this CA only for this one
         // loopback control request. Do not widen trust for OpenLabs requests.
@@ -56,8 +61,7 @@ const postGatewayLeaseWithCa = (
         response.on("error", reject);
         response.on("end", () => {
           agent.destroy();
-          if (status >= 200 && status < 300) resolve();
-          else reject(new Error("gateway_unavailable"));
+          resolve(status);
         });
         response.resume();
       },
@@ -68,6 +72,59 @@ const postGatewayLeaseWithCa = (
     });
     request.end(body);
   });
+
+const transportFailureReason = (error: unknown): GatewayLeaseFailureReason => {
+  const cause =
+    typeof error === "object" && error !== null && "cause" in error
+      ? (error as { cause?: unknown }).cause
+      : undefined;
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code)
+      : typeof cause === "object" && cause !== null && "code" in cause
+      ? String((cause as { code?: unknown }).code ?? "")
+      : "";
+  const errorName =
+    typeof error === "object" && error !== null && "name" in error
+      ? String((error as { name?: unknown }).name)
+      : "";
+  const causeName =
+    typeof cause === "object" && cause !== null && "name" in cause
+      ? String((cause as { name?: unknown }).name)
+      : "";
+  if (
+    [
+      "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+      "CERT_HAS_EXPIRED",
+      "ERR_TLS_CERT_ALTNAME_INVALID",
+      "DEPTH_ZERO_SELF_SIGNED_CERT",
+      "SELF_SIGNED_CERT_IN_CHAIN",
+    ].includes(code)
+  ) {
+    return "tls_certificate_rejected";
+  }
+  if (code === "ECONNREFUSED") return "connection_refused";
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") {
+    return "dns_resolution_failed";
+  }
+  if (
+    code === "ETIMEDOUT" ||
+    code === "UND_ERR_CONNECT_TIMEOUT" ||
+    code === "ABORT_ERR" ||
+    errorName === "TimeoutError" ||
+    causeName === "TimeoutError"
+  ) {
+    return "timeout";
+  }
+  if (code === "ECONNRESET") return "connection_reset";
+  return "network_error";
+};
+
+class GatewayLeaseHttpError extends Error {
+  constructor(readonly status: number) {
+    super("gateway_lease_http_rejected");
+  }
+}
 
 const requiredHttpsUrl = (value: string | undefined) => {
   if (!value) {
@@ -112,8 +169,12 @@ export const createGatewaySessionProvider = (
   ) {
     throw new Error("gateway_unavailable");
   }
-  const issue = async (action: "open" | "refresh"): Promise<VscodeSession> => {
-    const lease = await upstream[action]();
+  const issue = async (
+    action: "open" | "refresh",
+    context?: SessionRequestContext,
+  ): Promise<VscodeSession> => {
+    const lease = await upstream[action](context);
+    const requestId = context?.requestId ?? randomUUID().replaceAll("-", "");
     try {
       const body = JSON.stringify({
         action,
@@ -122,31 +183,41 @@ export const createGatewaySessionProvider = (
         expiresAt: lease.expiresAt,
         port: 8080,
       });
-      if (controlCaFile) {
-        await postGatewayLeaseWithCa(
-          controlUrl,
-          controlToken,
-          body,
-          controlCaFile,
-        );
-      } else {
-        const response = await fetchImpl(controlUrl, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${controlToken}`,
-            "Content-Type": "application/json",
-          },
-          body,
-          redirect: "error",
-          cache: "no-store",
-          signal: AbortSignal.timeout(10_000),
-        });
-        if (!response.ok) {
-          throw new Error("gateway_unavailable");
-        }
+      const status = controlCaFile
+        ? await postGatewayLeaseWithCa(
+            controlUrl,
+            controlToken,
+            body,
+            controlCaFile,
+            requestId,
+          )
+        : await fetchImpl(controlUrl, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${controlToken}`,
+              "Content-Type": "application/json",
+              "X-Gateway-Request-Id": requestId,
+            },
+            body,
+            redirect: "error",
+            cache: "no-store",
+            signal: AbortSignal.timeout(10_000),
+          }).then((response) => response.status);
+      if (status < 200 || status >= 300) {
+        throw new GatewayLeaseHttpError(status);
       }
-    } catch {
-      throw new VscodeSessionFailure("gateway_lease");
+    } catch (error) {
+      if (error instanceof GatewayLeaseHttpError) {
+        throw new VscodeSessionFailure("gateway_lease", {
+          requestId,
+          reason: "http_rejected",
+          httpStatus: error.status,
+        });
+      }
+      throw new VscodeSessionFailure("gateway_lease", {
+        requestId,
+        reason: transportFailureReason(error),
+      });
     }
     return {
       provider: "same-site-gateway",
@@ -156,7 +227,7 @@ export const createGatewaySessionProvider = (
   };
 
   return {
-    open: () => issue("open"),
-    refresh: () => issue("refresh"),
+    open: (context) => issue("open", context),
+    refresh: (context) => issue("refresh", context),
   };
 };

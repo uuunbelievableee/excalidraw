@@ -158,6 +158,10 @@ describe("mock VS Code session API", () => {
       { action: "open" },
       provider,
       report,
+      {
+        requestId: "a".repeat(32),
+        trigger: "user_open",
+      },
     );
 
     expect(result).toEqual({
@@ -168,8 +172,36 @@ describe("mock VS Code session API", () => {
     expect(report).toHaveBeenCalledWith({
       stage: "preview_signing",
       action: "open",
+      requestId: "a".repeat(32),
+      trigger: "user_open",
     });
     expect(JSON.stringify(report.mock.calls)).not.toContain("TOKEN");
+  });
+
+  it("passes request context to the provider without changing the public body", async () => {
+    const provider: VscodeSessionProvider = {
+      open: vi.fn().mockResolvedValue({
+        provider: "same-site-gateway",
+        previewUrl: "https://editor.example.test/",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      }),
+      refresh: vi.fn(),
+    };
+    const context = {
+      requestId: "b".repeat(32),
+      trigger: "component_mount" as const,
+    };
+
+    await expect(
+      handleVscodeSessionRequest(
+        "POST",
+        { action: "open" },
+        provider,
+        undefined,
+        context,
+      ),
+    ).resolves.toMatchObject({ statusCode: 200 });
+    expect(provider.open).toHaveBeenCalledWith(context);
   });
 
   it("does not let a diagnostic callback change the API response", async () => {

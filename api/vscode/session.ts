@@ -3,10 +3,13 @@ import {
   editorAccessGrantedPage,
   editorAccessPage,
 } from "./session-access.js";
-import { handleVscodeSessionRequest } from "./session-service.js";
+import {
+  createSessionRequestContext,
+  handleVscodeSessionRequest,
+} from "./session-service.js";
 import type {
+  SessionFailureEvent,
   SessionFailureStage,
-  VscodeSessionAction,
 } from "./session-service.js";
 import { getVscodeSessionProvider } from "./provider.js";
 
@@ -24,13 +27,29 @@ type ApiResponse = {
   send(value: string): void;
 };
 
-const logSessionFailure = (
-  stage: SessionFailureStage,
-  action: VscodeSessionAction | "unknown",
+const logSessionDiagnostic = (
+  event: "request" | "failure",
+  details: Partial<SessionFailureEvent> & { stage?: SessionFailureStage },
 ) => {
-  // Fixed allowlisted fields only: never log the request, exception, URL, or
-  // any credential/lease data.
-  console.warn("VSCODE_SESSION_FAILURE " + JSON.stringify({ stage, action }));
+  // Fixed allowlisted fields only: never log headers, exceptions, URLs, or
+  // credential/lease data.
+  console.warn(
+    "VSCODE_SESSION_DIAGNOSTIC " +
+      JSON.stringify({
+        service: "session_api",
+        event,
+        requestId: details.requestId,
+        action: details.action,
+        trigger: details.trigger,
+        ...(event === "failure"
+          ? {
+              stage: details.stage,
+              reason: details.reason,
+              httpStatus: details.httpStatus,
+            }
+          : {}),
+      }),
+  );
 };
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -39,6 +58,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   res.setHeader("Referrer-Policy", "no-referrer");
 
   const env = process.env;
+  const requestContext = createSessionRequestContext(
+    req.headers?.["x-vscode-session-request-id"],
+    req.headers?.["x-vscode-session-trigger"],
+  );
   const previewOrigin =
     env.VSCODE_SESSION_PROVIDER === "mock" &&
     env.VERCEL_ENV === "preview" &&
@@ -66,18 +89,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         (!env.OPENLABS_EXPECTED_SANDBOX_CREATED_AT ||
           env.OPENLABS_ALLOW_NEW_SANDBOX === "true"))
     ) {
-      logSessionFailure(
-        "provider",
+      const action =
         req.body &&
-          typeof req.body === "object" &&
-          (req.body as { action?: unknown }).action === "open"
-          ? "open"
-          : req.body &&
-            typeof req.body === "object" &&
-            (req.body as { action?: unknown }).action === "refresh"
-          ? "refresh"
-          : "unknown",
-      );
+        typeof req.body === "object" &&
+        !Array.isArray(req.body) &&
+        ((req.body as { action?: unknown }).action === "open" ||
+          (req.body as { action?: unknown }).action === "refresh")
+          ? (req.body as { action: "open" | "refresh" }).action
+          : undefined;
+      logSessionDiagnostic("failure", {
+        stage: "provider",
+        action,
+        requestId: requestContext.requestId,
+        trigger: requestContext.trigger,
+      });
       return res.status(503).json({ error: "session_unavailable" });
     }
     if (
@@ -118,6 +143,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
     }
   }
+  if (
+    req.method === "POST" &&
+    req.body &&
+    typeof req.body === "object" &&
+    !Array.isArray(req.body) &&
+    ((req.body as { action?: unknown }).action === "open" ||
+      (req.body as { action?: unknown }).action === "refresh")
+  ) {
+    logSessionDiagnostic("request", {
+      requestId: requestContext.requestId,
+      trigger: requestContext.trigger,
+      action: (req.body as { action: "open" | "refresh" }).action,
+    });
+  }
   if (req.query?.access !== undefined) {
     return res.status(404).json({ error: "invalid_request" });
   }
@@ -126,7 +165,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     req.method,
     req.body,
     getVscodeSessionProvider(env),
-    ({ stage, action }) => logSessionFailure(stage, action),
+    (event) => logSessionDiagnostic("failure", event),
+    requestContext,
   );
 
   if (result.statusCode === 405) {

@@ -18,6 +18,9 @@ const secrets = {
   capability: "fixture-preview-capability",
 };
 const createdAt = "2026-12-14T18:35:59.828644+00:00";
+const diagnosticFile = path.join(temp, "gateway-diagnostic.jsonl");
+const syntheticDaytonaHost = "8080-fixture-123.daytonaproxy01.net";
+writeFileSync(diagnosticFile, "", { mode: 0o600 });
 const browserEvents = [];
 const upstreamEvents = [];
 let browser;
@@ -222,7 +225,8 @@ const tlsUpgradeStatus = (options, ca) =>
           GATEWAY_BOARD_ORIGIN: `https://board.l1.test:${boardPort}`,
           TLS_KEY_FILE: keyFile,
           TLS_CERT_FILE: certFile,
-          OPENLABS_PREVIEW_HOSTS: "preview.l1.test",
+          GATEWAY_DIAGNOSTIC_FILE: diagnosticFile,
+          OPENLABS_PREVIEW_HOSTS: `preview.l1.test,${syntheticDaytonaHost}`,
           OPENLABS_EXPECTED_SANDBOX_CREATED_AT: createdAt,
           VSCODE_GATEWAY_CONTROL_TOKEN: secrets.control,
           VSCODE_GATEWAY_ACCESS_PASSWORD: secrets.access,
@@ -248,7 +252,12 @@ const tlsUpgradeStatus = (options, ca) =>
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
       port: 8080,
     });
-    const postLease = (body, authorization = `Bearer ${secrets.control}`) =>
+    const postLease = (
+      body,
+      authorization = `Bearer ${secrets.control}`,
+      requestId = "a".repeat(32),
+      origin,
+    ) =>
       tlsRequest(
         {
           hostname: "127.0.0.1",
@@ -259,6 +268,8 @@ const tlsUpgradeStatus = (options, ca) =>
           headers: {
             Host: gatewayHost,
             Authorization: authorization,
+            "X-Gateway-Request-Id": requestId,
+            ...(origin ? { Origin: origin } : {}),
             "Content-Type": "application/json",
             "Content-Length": Buffer.byteLength(body),
           },
@@ -266,22 +277,99 @@ const tlsUpgradeStatus = (options, ca) =>
         body,
         cert,
       );
-    const control = await postLease(leaseBody);
+    // Match the non-sensitive live response shape: public HTTPS Daytona host,
+    // port 8080 metadata, opaque synthetic query, and bounded future expiry.
+    const actualShapeBody = JSON.stringify({
+      ...JSON.parse(leaseBody),
+      previewUrl: `https://${syntheticDaytonaHost}/p/fixed/?cap=synthetic-only`,
+    });
+    const shapeRequestId = "1".repeat(32);
+    const acceptedShape = await postLease(
+      actualShapeBody,
+      undefined,
+      shapeRequestId,
+    );
+    assert.equal(acceptedShape.status, 204);
+    const control = await postLease(leaseBody, undefined, "2".repeat(32));
     assert.equal(control.status, 204);
     const invalidHostLease = JSON.stringify({
       ...JSON.parse(leaseBody),
       previewUrl: "https://unapproved.preview.invalid/session/opaque",
     });
-    const unapprovedHost = await postLease(invalidHostLease);
+    const unapprovedHost = await postLease(
+      invalidHostLease,
+      undefined,
+      "3".repeat(32),
+    );
     assert.equal(unapprovedHost.status, 400);
     const expiredLease = JSON.stringify({
       ...JSON.parse(leaseBody),
       expiresAt: new Date(Date.now() - 1_000).toISOString(),
     });
-    const expired = await postLease(expiredLease);
+    const expired = await postLease(expiredLease, undefined, "4".repeat(32));
     assert.equal(expired.status, 400);
-    const deniedControl = await postLease("", "Bearer wrong");
+    const wrongIdentity = await postLease(
+      JSON.stringify({ ...JSON.parse(leaseBody), sandboxCreatedAt: "wrong" }),
+      undefined,
+      "5".repeat(32),
+    );
+    assert.equal(wrongIdentity.status, 400);
+    const wrongPort = await postLease(
+      JSON.stringify({ ...JSON.parse(leaseBody), port: 3000 }),
+      undefined,
+      "6".repeat(32),
+    );
+    assert.equal(wrongPort.status, 400);
+    const deniedControl = await postLease("", "Bearer wrong", "7".repeat(32));
     assert.equal(deniedControl.status, 403);
+    const deniedOrigin = await postLease(
+      leaseBody,
+      `Bearer ${secrets.control}`,
+      "8".repeat(32),
+      "https://attacker.invalid",
+    );
+    assert.equal(deniedOrigin.status, 403);
+    const leaseDiagnostics = readFileSync(diagnosticFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const eventByRequestId = new Map(
+      leaseDiagnostics.map((entry) => [entry.requestId, entry]),
+    );
+    assert.equal(eventByRequestId.get(shapeRequestId)?.reason, "accepted");
+    assert.equal(
+      eventByRequestId.get("3".repeat(32))?.reason,
+      "preview_host_not_allowed",
+    );
+    assert.equal(
+      eventByRequestId.get("4".repeat(32))?.reason,
+      "preview_expiry_elapsed",
+    );
+    assert.equal(
+      eventByRequestId.get("5".repeat(32))?.reason,
+      "sandbox_identity_mismatch",
+    );
+    assert.equal(
+      eventByRequestId.get("6".repeat(32))?.reason,
+      "preview_port_mismatch",
+    );
+    assert.equal(
+      eventByRequestId.get("7".repeat(32))?.reason,
+      "control_token_invalid",
+    );
+    assert.equal(
+      eventByRequestId.get("8".repeat(32))?.reason,
+      "origin_forbidden",
+    );
+    assert.ok(
+      leaseDiagnostics.every(
+        (entry) =>
+          entry.requestId &&
+          !JSON.stringify(entry).includes(secrets.control) &&
+          !JSON.stringify(entry).includes(secrets.capability) &&
+          !JSON.stringify(entry).includes("previewUrl"),
+      ),
+    );
 
     const executablePath =
       process.env.CHROME_EXECUTABLE_PATH ||
@@ -511,6 +599,8 @@ const tlsUpgradeStatus = (options, ca) =>
         wrongWebSocketOriginRejected: true,
         previewPathTraversalRejected: true,
         pinnedStopRevocation: true,
+        correlatedLeaseDiagnostics: true,
+        nonSensitiveDaytonaPreviewShape: true,
         renewalKeepsIframeAndCookie: true,
         syntheticUpstreamOnly: true,
       }),

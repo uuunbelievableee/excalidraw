@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 export type VscodeSessionAction = "open" | "refresh";
 
 export type VscodeSession = {
@@ -15,8 +17,62 @@ export type SessionFailureStage =
   | "preview_signing"
   | "gateway_lease";
 
+export type SessionRequestTrigger =
+  | "component_mount"
+  | "user_open"
+  | "user_refresh"
+  | "lease_timer"
+  | "unknown";
+
+export type SessionRequestContext = {
+  requestId: string;
+  trigger: SessionRequestTrigger;
+};
+
+export type GatewayLeaseFailureReason =
+  | "configuration_unavailable"
+  | "http_rejected"
+  | "tls_certificate_rejected"
+  | "connection_refused"
+  | "dns_resolution_failed"
+  | "timeout"
+  | "connection_reset"
+  | "network_error"
+  | "provider_response_invalid";
+
+const requestIdPattern = /^[a-f0-9]{32}$/;
+const requestTriggers = new Set<SessionRequestTrigger>([
+  "component_mount",
+  "user_open",
+  "user_refresh",
+  "lease_timer",
+  "unknown",
+]);
+
+export const createSessionRequestContext = (
+  requestIdValue: unknown,
+  triggerValue: unknown,
+): SessionRequestContext => ({
+  requestId:
+    typeof requestIdValue === "string" && requestIdPattern.test(requestIdValue)
+      ? requestIdValue
+      : randomUUID().replaceAll("-", ""),
+  trigger:
+    typeof triggerValue === "string" &&
+    requestTriggers.has(triggerValue as SessionRequestTrigger)
+      ? (triggerValue as SessionRequestTrigger)
+      : "unknown",
+});
+
 export class VscodeSessionFailure extends Error {
-  constructor(readonly stage: SessionFailureStage) {
+  constructor(
+    readonly stage: SessionFailureStage,
+    readonly diagnostic?: {
+      requestId?: string;
+      reason?: GatewayLeaseFailureReason;
+      httpStatus?: number;
+    },
+  ) {
     super(
       stage === "gateway_lease"
         ? "gateway_unavailable"
@@ -29,11 +85,15 @@ export class VscodeSessionFailure extends Error {
 export type SessionFailureEvent = {
   stage: SessionFailureStage;
   action: VscodeSessionAction;
+  requestId?: string;
+  trigger?: SessionRequestTrigger;
+  reason?: GatewayLeaseFailureReason;
+  httpStatus?: number;
 };
 
 export interface VscodeSessionProvider {
-  open(): Promise<VscodeSession>;
-  refresh(): Promise<VscodeSession>;
+  open(context?: SessionRequestContext): Promise<VscodeSession>;
+  refresh(context?: SessionRequestContext): Promise<VscodeSession>;
 }
 
 const MOCK_PREVIEW_PATH = "/mock-vscode.html";
@@ -137,6 +197,10 @@ export const handleVscodeSessionRequest = async (
   body: unknown,
   provider: VscodeSessionProvider = mockVscodeSessionProvider,
   onFailure?: (event: SessionFailureEvent) => void,
+  context: SessionRequestContext = createSessionRequestContext(
+    undefined,
+    undefined,
+  ),
 ): Promise<{ statusCode: number; body: SessionResponse }> => {
   const reportFailure = (event: SessionFailureEvent) => {
     try {
@@ -165,9 +229,15 @@ export const handleVscodeSessionRequest = async (
   }
 
   try {
-    const session = await provider[body.action]();
+    const session = await provider[body.action](context);
     if (!isValidSession(session)) {
-      reportFailure({ stage: "provider", action: body.action });
+      reportFailure({
+        stage: "provider",
+        action: body.action,
+        requestId: context.requestId,
+        trigger: context.trigger,
+        reason: "provider_response_invalid",
+      });
       return {
         statusCode: 503,
         body: { error: "session_unavailable" },
@@ -180,9 +250,13 @@ export const handleVscodeSessionRequest = async (
     };
   } catch (error) {
     // Do not return provider exceptions, which may contain request data.
+    const failure = error instanceof VscodeSessionFailure ? error : undefined;
     reportFailure({
-      stage: error instanceof VscodeSessionFailure ? error.stage : "provider",
+      stage: failure?.stage ?? "provider",
       action: body.action,
+      requestId: context.requestId,
+      trigger: context.trigger,
+      ...failure?.diagnostic,
     });
     return {
       statusCode: 503,

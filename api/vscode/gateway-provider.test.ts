@@ -29,7 +29,10 @@ const fetchWithExtraCa = (url: string, caFile: string) =>
 
 const lease = {
   provider: "openlabs" as const,
-  previewUrl: "https://preview.openlabs.example/session/opaque",
+  // Structural fixture based on the current OpenLabs/Daytona preview shape;
+  // the hostname and capability are synthetic and never emitted in logs.
+  previewUrl:
+    "https://8080-fixture-123.daytonaproxy01.net/?cap=synthetic-capability",
   expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
 };
 
@@ -114,11 +117,13 @@ describe("same-site gateway provider", () => {
     let body = "";
     let authorization = "";
     let host = "";
+    let requestId = "";
     const server = createServer(
       { key: readFileSync(leafKey), cert: readFileSync(leafFile) },
       (request, response) => {
         authorization = String(request.headers.authorization ?? "");
         host = String(request.headers.host ?? "");
+        requestId = String(request.headers["x-gateway-request-id"] ?? "");
         request.setEncoding("utf8");
         request.on("data", (chunk: string) => (body += chunk));
         request.on("end", () => {
@@ -143,6 +148,7 @@ describe("same-site gateway provider", () => {
         output: "FETCH_ERROR_UNABLE_TO_VERIFY_LEAF_SIGNATURE",
       });
       const sandboxCreatedAt = "2026-12-14T18:35:59.828644+00:00";
+      const sessionRequestId = "a".repeat(32);
       const provider = createGatewaySessionProvider(
         { open: vi.fn().mockResolvedValue(lease), refresh: vi.fn() },
         {
@@ -154,7 +160,9 @@ describe("same-site gateway provider", () => {
         },
       );
 
-      await expect(provider.open()).resolves.toMatchObject({
+      await expect(
+        provider.open({ requestId: sessionRequestId, trigger: "user_open" }),
+      ).resolves.toMatchObject({
         provider: "same-site-gateway",
         previewUrl: `https://localhost:${address.port}/`,
       });
@@ -167,6 +175,7 @@ describe("same-site gateway provider", () => {
       });
       expect(authorization).toBe("Bearer synthetic-control-secret");
       expect(host).toBe(`localhost:${address.port}`);
+      expect(requestId).toBe(sessionRequestId);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(temp, { recursive: true, force: true });
@@ -220,7 +229,7 @@ describe("same-site gateway provider", () => {
       provider: "same-site-gateway",
       previewUrl: "https://editor.example.test/",
     });
-    expect(JSON.stringify(opened)).not.toContain("preview.openlabs.example");
+    expect(JSON.stringify(opened)).not.toContain("daytonaproxy01.net");
     const controlCalls = calls.filter(
       (call) => call.url === "https://editor.example.test/_control/lease",
     );
@@ -282,6 +291,7 @@ describe("same-site gateway provider", () => {
       expect(init?.method).toBe("POST");
       expect(init?.headers).toMatchObject({
         Authorization: "Bearer synthetic-control-secret",
+        "X-Gateway-Request-Id": expect.stringMatching(/^[a-f0-9]{32}$/),
       });
       expect(JSON.parse(String(init?.body))).toEqual({
         action,
@@ -293,11 +303,12 @@ describe("same-site gateway provider", () => {
     },
   );
 
-  it("fails closed if gateway control fails or returns a redirect", async () => {
+  it("records only the correlated HTTP status for a rejected lease", async () => {
     const upstream = {
       open: vi.fn().mockResolvedValue(lease),
       refresh: vi.fn(),
     };
+    const requestId = "d".repeat(32);
     const provider = createGatewaySessionProvider(
       upstream,
       {
@@ -308,12 +319,74 @@ describe("same-site gateway provider", () => {
       },
       vi
         .fn<typeof fetch>()
-        .mockResolvedValue(new Response(null, { status: 503 })),
+        .mockResolvedValue(
+          new Response("secret preview body", { status: 400 }),
+        ),
     );
-    await expect(provider.open()).rejects.toMatchObject({
+    await expect(
+      provider.open({ requestId, trigger: "component_mount" }),
+    ).rejects.toMatchObject({
       stage: "gateway_lease",
       message: "gateway_unavailable",
+      diagnostic: {
+        requestId,
+        reason: "http_rejected",
+        httpStatus: 400,
+      },
     });
+  });
+
+  it("classifies transport failures without retaining exception text", async () => {
+    const upstream = {
+      open: vi.fn().mockResolvedValue(lease),
+      refresh: vi.fn(),
+    };
+    const transportError = new TypeError("private transport details", {
+      cause: Object.assign(new Error("private cause"), {
+        code: "ECONNREFUSED",
+      }),
+    });
+    const provider = createGatewaySessionProvider(
+      upstream,
+      {
+        controlUrl: "https://editor.example.test/_control/lease",
+        publicUrl: "https://editor.example.test/",
+        controlToken: "synthetic-control-secret",
+        expectedSandboxCreatedAt: "2026-12-14T18:35:59.828644+00:00",
+      },
+      vi.fn<typeof fetch>().mockRejectedValue(transportError),
+    );
+    const failure = await provider.open().catch((error) => error);
+    expect(failure).toMatchObject({
+      diagnostic: { reason: "connection_refused" },
+    });
+    expect(failure.message).not.toContain("private transport details");
+    expect(failure.message).not.toContain("private cause");
+  });
+
+  it("classifies AbortSignal timeout causes as timeout", async () => {
+    const upstream = {
+      open: vi.fn().mockResolvedValue(lease),
+      refresh: vi.fn(),
+    };
+    const timeout = new TypeError("fetch failed", {
+      cause: new DOMException("private timeout detail", "TimeoutError"),
+    });
+    const provider = createGatewaySessionProvider(
+      upstream,
+      {
+        controlUrl: "https://editor.example.test/_control/lease",
+        publicUrl: "https://editor.example.test/",
+        controlToken: "synthetic-control-secret",
+        expectedSandboxCreatedAt: "2026-12-14T18:35:59.828644+00:00",
+      },
+      vi.fn<typeof fetch>().mockRejectedValue(timeout),
+    );
+    const failure = await provider.open().catch((error) => error);
+    expect(failure).toMatchObject({
+      diagnostic: { reason: "timeout" },
+    });
+    expect(failure.message).not.toContain("private timeout detail");
   });
 
   it("rejects missing secrets and non-HTTPS gateway origins during setup", () => {

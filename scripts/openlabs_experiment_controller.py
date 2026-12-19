@@ -382,6 +382,7 @@ def _watchdog_worker(
         )
         service_outcome = _stop_owned_services(state_path)
         if not all(service_outcome.values()):
+            diagnostic_archive = _archive_diagnostics(state_path)
             try:
                 status = json.loads(
                     (state_path / "state.json").read_text(encoding="utf-8")
@@ -390,6 +391,8 @@ def _watchdog_worker(
                 status = {"identity": EXPECTED}
             status["sandboxStopPhase"] = result
             status["phase"] = "local_services_stop_unconfirmed"
+            if diagnostic_archive:
+                status["diagnosticsArchive"] = str(diagnostic_archive)
             _write_state(state_path, status)
             try:
                 _persist_experiment_result(
@@ -577,9 +580,21 @@ def _stop_owned_process(
         os.killpg(pid, signal.SIGTERM)
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
+            group_state = subprocess.run(
+                ["/bin/ps", "-axo", "pid=,pgid=,stat="],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+            if group_state.returncode != 0:
+                return False
+            members = []
+            for line in group_state.stdout.splitlines():
+                fields = line.split()
+                if len(fields) >= 3 and fields[1].isdigit() and int(fields[1]) == pid:
+                    members.append(fields[2])
+            if not members or all(state.startswith(("Z", "X")) for state in members):
                 return True
             time.sleep(0.1)
         return False
@@ -621,7 +636,7 @@ def _archive_diagnostics(state_dir: Path) -> Path | None:
     archive_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(archive_dir, 0o700)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    target = archive_dir / f"session-failures-{stamp}.jsonl"
+    target = archive_dir / f"gateway-diagnostics-{stamp}.jsonl"
     fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "wb") as output, source.open("rb") as input_file:
         shutil.copyfileobj(input_file, output)
@@ -1113,7 +1128,9 @@ def _wait_for_https(
     raise RuntimeError("local_service_health_check_failed")
 
 
-def launch_local_gateway(env_file: str) -> subprocess.Popen:
+def launch_local_gateway(
+    env_file: str, diagnostic_file: str | None = None
+) -> subprocess.Popen:
     values = _load_env_file(env_file)
     if "OPENLABS_TOKEN" in values:
         raise RuntimeError("env_file_must_not_contain_openlabs_token")
@@ -1149,6 +1166,8 @@ def launch_local_gateway(env_file: str) -> subprocess.Popen:
     }
     env.update({key: value for key, value in values.items() if key in gateway_keys})
     env["OPENLABS_EXPECTED_SANDBOX_CREATED_AT"] = EXPECTED
+    if diagnostic_file:
+        env["GATEWAY_DIAGNOSTIC_FILE"] = diagnostic_file
     root = Path(__file__).resolve().parent.parent
     script = root / "services" / "same-site-gateway" / "server.mjs"
     process = subprocess.Popen(
@@ -1177,7 +1196,14 @@ def _start_local_services(
     values = _load_env_file(env_file)
     if not values.get("OPENLABS_PREVIEW_HOSTS", "").strip():
         raise RuntimeError("preview_host_not_validated")
-    gateway_process = launch_local_gateway(env_file)
+    diagnostic_file = state_dir / "diagnostic.jsonl"
+    diagnostic_fd = os.open(
+        diagnostic_file,
+        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+        0o600,
+    )
+    os.close(diagnostic_fd)
+    gateway_process = launch_local_gateway(env_file, str(diagnostic_file))
     record_owned_process(
         state_dir,
         gateway_process,
@@ -1193,13 +1219,6 @@ def _start_local_services(
         values["VSCODE_GATEWAY_CONTROL_CA_FILE"],
         timeout=10,
     )
-    diagnostic_file = state_dir / "diagnostic.jsonl"
-    diagnostic_fd = os.open(
-        diagnostic_file,
-        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-        0o600,
-    )
-    os.close(diagnostic_fd)
     vite_process = launch_local_vite(token, env_file, str(diagnostic_file))
     record_owned_process(
         state_dir,

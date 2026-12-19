@@ -16,9 +16,9 @@ import { MERMAID_CHUNKS_LIST_NAME } from "./data/cacheMermaidChunks";
 
 import type { Plugin, Rollup } from "vite";
 import {
+  createSessionRequestContext,
   handleVscodeSessionRequest,
   type SessionFailureEvent,
-  type SessionFailureStage,
 } from "../api/vscode/session-service";
 import { getVscodeSessionProvider } from "../api/vscode/provider";
 import {
@@ -46,12 +46,38 @@ const vscodeSessionApiPlugin = (
       : environment,
   );
   const writeDiagnostic = (
-    event: { stage: SessionFailureStage } & Partial<SessionFailureEvent>,
+    event:
+      | {
+          event: "request";
+          requestId: string;
+          action: "open" | "refresh";
+          trigger: SessionFailureEvent["trigger"];
+        }
+      | {
+          event: "failure";
+          requestId?: string;
+          action?: "open" | "refresh";
+          trigger?: SessionFailureEvent["trigger"];
+          stage: SessionFailureEvent["stage"];
+          reason?: SessionFailureEvent["reason"];
+          httpStatus?: number;
+        },
   ) => {
-    const details = event.action
-      ? { stage: event.stage, action: event.action }
-      : { stage: event.stage };
-    const line = "VSCODE_SESSION_FAILURE " + JSON.stringify(details) + "\n";
+    const details = {
+      service: "session_api",
+      event: event.event,
+      requestId: event.requestId,
+      action: event.action,
+      trigger: event.trigger,
+      ...(event.event === "failure"
+        ? {
+            stage: event.stage,
+            reason: event.reason,
+            httpStatus: event.httpStatus,
+          }
+        : {}),
+    };
+    const line = JSON.stringify(details) + "\n";
     const diagnosticFile = environment.VSCODE_SESSION_DIAGNOSTIC_FILE;
     if (diagnosticFile) {
       try {
@@ -64,7 +90,8 @@ const vscodeSessionApiPlugin = (
     }
     console.warn(line.trimEnd());
   };
-  const reportFailure = (event: SessionFailureEvent) => writeDiagnostic(event);
+  const reportFailure = (event: SessionFailureEvent) =>
+    writeDiagnostic({ ...event, event: "failure" });
 
   return {
     name: "vscode-session-api",
@@ -114,9 +141,21 @@ const vscodeSessionApiPlugin = (
           );
         };
 
+        const requestContext = createSessionRequestContext(
+          req.headers["x-vscode-session-request-id"],
+          req.headers["x-vscode-session-trigger"],
+        );
+
         if (gated) {
           if (!access) {
-            writeDiagnostic({ stage: "provider" });
+            writeDiagnostic({
+              event: "failure",
+              requestId: requestContext.requestId,
+              trigger: requestContext.trigger,
+              stage: "provider",
+              reason: "configuration_unavailable",
+              httpStatus: 503,
+            });
             respond(503, { error: "session_unavailable" });
             return;
           }
@@ -243,11 +282,27 @@ const vscodeSessionApiPlugin = (
             return;
           }
 
+          const context = requestContext;
+          if (
+            body &&
+            typeof body === "object" &&
+            !Array.isArray(body) &&
+            ((body as { action?: unknown }).action === "open" ||
+              (body as { action?: unknown }).action === "refresh")
+          ) {
+            writeDiagnostic({
+              event: "request",
+              requestId: context.requestId,
+              trigger: context.trigger,
+              action: (body as { action: "open" | "refresh" }).action,
+            });
+          }
           const result = await handleVscodeSessionRequest(
             req.method,
             body,
             provider,
             reportFailure,
+            context,
           );
           respond(result.statusCode, result.body);
         });

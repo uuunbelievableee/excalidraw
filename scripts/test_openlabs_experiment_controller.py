@@ -358,6 +358,7 @@ class DetachedWatchdogTests(unittest.TestCase):
         from openlabs_experiment_controller import launch_local_gateway
 
         with tempfile.TemporaryDirectory() as temp_dir:
+            diagnostics = Path(temp_dir) / "diagnostic.jsonl"
             env_file = Path(temp_dir) / "local.env"
             env_file.write_text(
                 "\n".join(
@@ -393,7 +394,7 @@ class DetachedWatchdogTests(unittest.TestCase):
                 "openlabs_experiment_controller.subprocess.Popen",
                 return_value=type("FakeProcess", (), {"pid": 24681})(),
             ) as popen:
-                launch_local_gateway(str(env_file))
+                launch_local_gateway(str(env_file), str(diagnostics))
             child_env = popen.call_args.kwargs["env"]
             command = popen.call_args.args[0]
             self.assertIn("VSCODE_GATEWAY_CONTROL_TOKEN", child_env)
@@ -401,6 +402,7 @@ class DetachedWatchdogTests(unittest.TestCase):
             self.assertNotIn("OPENLABS_TOKEN", child_env)
             self.assertNotIn("VSCODE_SESSION_ACCESS_KEY", child_env)
             self.assertNotIn("plk_", " ".join(command))
+            self.assertEqual(child_env["GATEWAY_DIAGNOSTIC_FILE"], str(diagnostics))
             self.assertTrue(popen.call_args.kwargs["start_new_session"])
 
     def test_gateway_launcher_fails_closed_before_preview_host_validation(self):
@@ -559,13 +561,11 @@ class DetachedWatchdogTests(unittest.TestCase):
             good = [
                 subprocess.CompletedProcess([], 0, stdout="node /workspace/node_modules/vite/bin/vite.js --host 127.0.0.1\n"),
                 subprocess.CompletedProcess([], 0, stdout=f"p123\nfcwd\nn{expected_cwd}\n"),
+                subprocess.CompletedProcess([], 0, stdout="123 123 Z+\n"),
             ]
             with patch("openlabs_experiment_controller.subprocess.run", side_effect=good), patch(
                 "openlabs_experiment_controller.os.getpgid", return_value=123
-            ), patch("openlabs_experiment_controller.os.killpg") as killpg, patch(
-                "openlabs_experiment_controller.os.kill",
-                side_effect=ProcessLookupError,
-            ):
+            ), patch("openlabs_experiment_controller.os.killpg") as killpg:
                 self.assertTrue(_stop_owned_vite(state_dir))
                 killpg.assert_called_once_with(123, __import__("signal").SIGTERM)
 
@@ -578,6 +578,37 @@ class DetachedWatchdogTests(unittest.TestCase):
             ), patch("openlabs_experiment_controller.os.killpg") as killpg:
                 self.assertFalse(_stop_owned_vite(state_dir))
                 killpg.assert_not_called()
+
+    def test_stop_owned_process_keeps_live_group_unconfirmed(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from openlabs_experiment_controller import _stop_owned_vite
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_dir = Path(temp_dir)
+            expected_cwd = "/workspace/excalidraw-app"
+            (state_dir / "vite-process.json").write_text(
+                json.dumps({"pid": 123, "cwd": expected_cwd})
+            )
+            process_checks = [
+                subprocess.CompletedProcess([], 0, stdout="node /workspace/vite.js\n"),
+                subprocess.CompletedProcess([], 0, stdout=f"p123\nfcwd\nn{expected_cwd}\n"),
+                subprocess.CompletedProcess([], 0, stdout="123 123 S+\n"),
+            ]
+            with (
+                patch(
+                    "openlabs_experiment_controller.subprocess.run",
+                    side_effect=process_checks,
+                ),
+                patch("openlabs_experiment_controller.os.getpgid", return_value=123),
+                patch("openlabs_experiment_controller.os.killpg") as killpg,
+                patch(
+                    "openlabs_experiment_controller.time.monotonic",
+                    side_effect=[0.0, 0.0, 6.0],
+                ),
+                patch("openlabs_experiment_controller.time.sleep"),
+            ):
+                self.assertFalse(_stop_owned_vite(state_dir))
+                killpg.assert_called_once()
 
 
 if __name__ == "__main__":

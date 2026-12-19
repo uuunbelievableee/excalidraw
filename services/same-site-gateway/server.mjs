@@ -2,8 +2,8 @@
 // Single-sandbox HTTPS reverse gateway. The active OpenLabs lease is memory-only.
 import { createServer } from "node:https";
 import { request as httpsRequest } from "node:https";
-import { readFileSync } from "node:fs";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { appendFileSync, readFileSync, statSync } from "node:fs";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
 const required = (name) => {
   const value = process.env[name];
@@ -16,6 +16,7 @@ const PUBLIC_HOST = required("GATEWAY_PUBLIC_HOST").toLowerCase();
 const boardUrl = new URL(required("GATEWAY_BOARD_ORIGIN"));
 const BOARD_ORIGIN = boardUrl.origin;
 const CONTROL_TOKEN = required("VSCODE_GATEWAY_CONTROL_TOKEN");
+const DIAGNOSTIC_FILE = process.env.GATEWAY_DIAGNOSTIC_FILE;
 const ACCESS_PASSWORD = required("VSCODE_GATEWAY_ACCESS_PASSWORD");
 const EXPECTED_CREATED_AT = required("OPENLABS_EXPECTED_SANDBOX_CREATED_AT");
 const PREVIEW_HOSTS = new Set(
@@ -69,6 +70,58 @@ const send = (res, status, body = "", headers = {}) => {
     ...headers,
   });
   res.end(body);
+};
+const leaseRequestId = (req) => {
+  const supplied = req.headers["x-gateway-request-id"];
+  return typeof supplied === "string" && /^[a-f0-9]{32}$/.test(supplied)
+    ? supplied
+    : randomUUID().replaceAll("-", "");
+};
+const leaseFailureReasons = new Set([
+  "lease_body_too_large",
+  "lease_body_unreadable",
+  "lease_json_invalid",
+  "lease_body_invalid",
+  "preview_url_invalid",
+  "preview_url_unsafe",
+  "preview_host_unsafe",
+  "preview_host_not_allowed",
+  "preview_expiry_invalid",
+  "preview_expiry_elapsed",
+  "preview_expiry_too_far",
+  "sandbox_identity_mismatch",
+  "preview_port_mismatch",
+  "lease_action_invalid",
+]);
+const logLeaseDiagnostic = (
+  requestId,
+  event,
+  status,
+  reason,
+  action = "unknown",
+) => {
+  const line =
+    JSON.stringify({
+      service: "gateway",
+      event,
+      requestId,
+      action: ["open", "refresh"].includes(action) ? action : "unknown",
+      status,
+      reason,
+    }) + "\n";
+  if (DIAGNOSTIC_FILE) {
+    try {
+      if (statSync(DIAGNOSTIC_FILE).size < 64 * 1024) {
+        appendFileSync(DIAGNOSTIC_FILE, line, {
+          encoding: "utf8",
+          mode: 0o600,
+        });
+      }
+    } catch {
+      // A diagnostic failure must not affect lease authorization or response.
+    }
+  }
+  console.warn(`OPENLABS_GATEWAY_DIAGNOSTIC ${line.trimEnd()}`);
 };
 const secureEqual = (left, right) => {
   const a = Buffer.from(String(left));
@@ -139,30 +192,34 @@ const validPath = (url) => {
   }
 };
 const cleanPreviewUrl = (value) => {
-  const url = new URL(value);
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("preview_url_invalid");
+  }
   const privateHost =
     /^(localhost|127\.|0\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|\[)/i.test(
       url.hostname,
     );
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    privateHost ||
-    url.hostname.endsWith(".") ||
-    !PREVIEW_HOSTS.has(url.hostname.toLowerCase())
-  )
-    throw new Error("invalid_preview_url");
+  if (url.protocol !== "https:" || url.username || url.password) {
+    throw new Error("preview_url_unsafe");
+  }
+  if (privateHost || url.hostname.endsWith(".")) {
+    throw new Error("preview_host_unsafe");
+  }
+  if (!PREVIEW_HOSTS.has(url.hostname.toLowerCase())) {
+    throw new Error("preview_host_not_allowed");
+  }
   return url;
 };
 const expires = (value) => {
   const time = Date.parse(value);
-  if (
-    !Number.isFinite(time) ||
-    time <= Date.now() ||
-    time > Date.now() + MAX_LEASE_MS
-  )
-    throw new Error("expired_preview_lease");
+  if (!Number.isFinite(time)) throw new Error("preview_expiry_invalid");
+  if (time <= Date.now()) throw new Error("preview_expiry_elapsed");
+  if (time > Date.now() + MAX_LEASE_MS) {
+    throw new Error("preview_expiry_too_far");
+  }
   return time;
 };
 const loginPage = (status = 401) => {
@@ -326,27 +383,75 @@ const server = createServer(
       return send(res, 204);
     }
     if (pathname === "/_control/lease" && req.method === "POST") {
+      const requestId = leaseRequestId(req);
+      let action = "unknown";
+      if (req.headers.origin) {
+        logLeaseDiagnostic(
+          requestId,
+          "lease_rejected",
+          403,
+          "origin_forbidden",
+        );
+        return send(res, 403, "Control access denied");
+      }
       if (
-        req.headers.origin ||
         !secureEqual(
           req.headers.authorization?.replace(/^Bearer\s+/i, ""),
           CONTROL_TOKEN,
         )
-      )
+      ) {
+        logLeaseDiagnostic(
+          requestId,
+          "lease_rejected",
+          403,
+          "control_token_invalid",
+        );
         return send(res, 403, "Control access denied");
+      }
       try {
-        const body = JSON.parse((await readBody(req)).toString("utf8"));
+        let text;
+        try {
+          text = (await readBody(req)).toString("utf8");
+        } catch (error) {
+          throw new Error(
+            error?.message === "body_too_large"
+              ? "lease_body_too_large"
+              : "lease_body_unreadable",
+          );
+        }
+        let body;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          throw new Error("lease_json_invalid");
+        }
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+          throw new Error("lease_body_invalid");
+        }
+        action = body.action;
         const url = cleanPreviewUrl(body.previewUrl);
         const leaseExpiry = expires(body.expiresAt);
-        if (
-          body.sandboxCreatedAt !== EXPECTED_CREATED_AT ||
-          body.port !== 8080 ||
-          !["open", "refresh"].includes(body.action)
-        )
-          throw new Error("invalid_pinned_lease");
+        if (body.sandboxCreatedAt !== EXPECTED_CREATED_AT) {
+          throw new Error("sandbox_identity_mismatch");
+        }
+        if (body.port !== 8080) throw new Error("preview_port_mismatch");
+        if (!["open", "refresh"].includes(body.action)) {
+          throw new Error("lease_action_invalid");
+        }
         activeLease = { url, expiresAt: leaseExpiry, receivedAt: Date.now() };
+        logLeaseDiagnostic(
+          requestId,
+          "lease_registered",
+          204,
+          "accepted",
+          action,
+        );
         return send(res, 204);
-      } catch {
+      } catch (error) {
+        const reason = leaseFailureReasons.has(error?.message)
+          ? error.message
+          : "lease_validation_failed";
+        logLeaseDiagnostic(requestId, "lease_rejected", 400, reason, action);
         return send(res, 400, "Invalid lease");
       }
     }

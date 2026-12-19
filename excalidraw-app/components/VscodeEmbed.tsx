@@ -1,6 +1,51 @@
 import { useEffect, useRef, useState } from "react";
 
 type SessionAction = "open" | "refresh";
+type SessionTrigger =
+  | "component_mount"
+  | "user_open"
+  | "user_refresh"
+  | "lease_timer";
+
+const inFlightRequests = new Map<string, Promise<Response>>();
+const failedMountRefreshes = new Map<
+  string,
+  { at: number; accessRequired: boolean }
+>();
+
+export const requestVscodeSessionOnce = (
+  ownerWindow: Window,
+  endpoint: string,
+  elementId: string,
+  action: SessionAction,
+  trigger: SessionTrigger,
+) => {
+  const key = JSON.stringify([endpoint, elementId, action, trigger]);
+  const existing = inFlightRequests.get(key);
+  if (existing) return existing;
+
+  const requestId = ownerWindow.crypto.randomUUID().replaceAll("-", "");
+  const request = ownerWindow.fetch(endpoint, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Vscode-Session-Request-Id": requestId,
+      "X-Vscode-Session-Trigger": trigger,
+    },
+    body: JSON.stringify({ action }),
+  });
+  inFlightRequests.set(key, request);
+  void request.then(
+    () => {
+      if (inFlightRequests.get(key) === request) inFlightRequests.delete(key);
+    },
+    () => {
+      if (inFlightRequests.get(key) === request) inFlightRequests.delete(key);
+    },
+  );
+  return request;
+};
 
 type SessionResponse = {
   status: "ready";
@@ -75,9 +120,10 @@ export const VscodeEmbed = ({
 
   const [accessRequired, setAccessRequired] = useState(false);
   const [canOpen, setCanOpen] = useState(false);
-  const [attempt, setAttempt] = useState<{ action: SessionAction } | null>(
-    null,
-  );
+  const [attempt, setAttempt] = useState<{
+    action: SessionAction;
+    trigger: SessionTrigger;
+  } | null>(null);
 
   useEffect(() => {
     const ownerWindow = rootRef.current?.ownerDocument.defaultView;
@@ -89,9 +135,28 @@ export const VscodeEmbed = ({
     let cancelled = false;
     let refreshTimer: number | undefined;
 
-    const requestSession = async (action: SessionAction) => {
+    const requestSession = async (
+      action: SessionAction,
+      trigger: SessionTrigger,
+    ) => {
       setAccessRequired(false);
       setCanOpen(false);
+      const mountFailureAt = failedMountRefreshes.get(elementId);
+      if (
+        action === "refresh" &&
+        trigger === "component_mount" &&
+        mountFailureAt !== undefined &&
+        Date.now() - mountFailureAt.at < 10_000
+      ) {
+        if (mountFailureAt.accessRequired) {
+          setAccessRequired(true);
+          setMessage("请先授权编辑器访问。");
+        } else {
+          setCanOpen(true);
+          setMessage("VS Code 服务暂不可用；可手动重新连接。");
+        }
+        return;
+      }
       try {
         const endpoint = ownerWindow.document.createElement("a");
         endpoint.href = sessionEndpoint;
@@ -99,13 +164,20 @@ export const VscodeEmbed = ({
           throw new Error("invalid_endpoint");
         }
 
-        const response = await ownerWindow.fetch(endpoint.href, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action }),
-        });
+        const response = await requestVscodeSessionOnce(
+          ownerWindow,
+          endpoint.href,
+          elementId,
+          action,
+          trigger,
+        );
         if (response.status === 401 && !cancelled) {
+          if (action === "refresh" && trigger === "component_mount") {
+            failedMountRefreshes.set(elementId, {
+              at: Date.now(),
+              accessRequired: true,
+            });
+          }
           setPreviewUrl(null);
           setAccessRequired(true);
           setMessage("请先授权编辑器访问。");
@@ -119,6 +191,8 @@ export const VscodeEmbed = ({
           }
           throw new Error("session_unavailable");
         }
+
+        failedMountRefreshes.delete(elementId);
 
         const resolvedUrl = resolvePreviewUrl(
           ownerWindow,
@@ -155,10 +229,16 @@ export const VscodeEmbed = ({
         const remaining = expiresAt - Date.now();
         const refreshIn = Math.max(remaining / 2, remaining - 30_000);
         refreshTimer = ownerWindow.setTimeout(
-          () => void requestSession("refresh"),
+          () => void requestSession("refresh", "lease_timer"),
           refreshIn,
         );
       } catch {
+        if (action === "refresh" && trigger === "component_mount") {
+          failedMountRefreshes.set(elementId, {
+            at: Date.now(),
+            accessRequired: false,
+          });
+        }
         if (!cancelled) {
           setPreviewUrl(null);
           setMessage("VS Code 服务暂不可用，请稍后重新打开此元素。");
@@ -166,7 +246,10 @@ export const VscodeEmbed = ({
       }
     };
 
-    void requestSession(attempt?.action ?? "refresh");
+    void requestSession(
+      attempt?.action ?? "refresh",
+      attempt?.trigger ?? "component_mount",
+    );
 
     return () => {
       cancelled = true;
@@ -213,7 +296,9 @@ export const VscodeEmbed = ({
               </a>{" "}
               <button
                 type="button"
-                onClick={() => setAttempt({ action: "refresh" })}
+                onClick={() =>
+                  setAttempt({ action: "refresh", trigger: "user_refresh" })
+                }
               >
                 重新连接
               </button>
@@ -222,7 +307,9 @@ export const VscodeEmbed = ({
           {canOpen && (
             <button
               type="button"
-              onClick={() => setAttempt({ action: "open" })}
+              onClick={() =>
+                setAttempt({ action: "open", trigger: "user_open" })
+              }
             >
               启动并连接编辑器
             </button>
