@@ -675,6 +675,59 @@ def _write_private_json(path: Path, payload: dict[str, Any]) -> None:
             pass
 
 
+def _notify_operator(title: str, message: str) -> None:
+    """Best-effort macOS banner and sound for a required manual action."""
+    if sys.platform != "darwin":
+        return
+    escape_applescript = lambda value: value.replace("\\", "\\\\").replace(
+        '"', '\\"'
+    )
+    script = (
+        f'display notification "{escape_applescript(message)}" '
+        f'with title "{escape_applescript(title)}"'
+    )
+    try:
+        subprocess.run(
+            ["osascript", "-e", script],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        subprocess.run(
+            ["afplay", "/System/Library/Sounds/Glass.aiff"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=4,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _open_whiteboard_in_chrome(board_url: str) -> bool:
+    """Open the already-running local board without taking over a terminal."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        result = subprocess.run(
+            ["open", "-a", "Google Chrome", board_url],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _persist_experiment_result(
     state_dir: Path,
     watchdog_result: str,
@@ -851,6 +904,7 @@ def launch_local_vite(
         "VSCODE_GATEWAY_PUBLIC_URL",
         "VSCODE_GATEWAY_CONTROL_URL",
         "VSCODE_GATEWAY_CONTROL_TOKEN",
+        "VSCODE_GATEWAY_CONTROL_CA_FILE",
         "LOCAL_VSCODE_HTTPS_ENABLED",
         "LOCAL_VSCODE_TLS_CERT_FILE",
         "LOCAL_VSCODE_TLS_KEY_FILE",
@@ -877,9 +931,6 @@ def launch_local_vite(
     )
     if diagnostic_file:
         env["VSCODE_SESSION_DIAGNOSTIC_FILE"] = diagnostic_file
-    cert = env.get("LOCAL_VSCODE_TLS_CERT_FILE")
-    if cert:
-        env["NODE_EXTRA_CA_CERTS"] = cert
     repo_root = Path(__file__).resolve().parent.parent
     app_cwd = repo_root / "excalidraw-app"
     vite_bin = repo_root / "node_modules" / ".bin" / "vite"
@@ -917,6 +968,7 @@ def validate_local_services(env_file: str) -> None:
         "TLS_CERT_FILE",
         "LOCAL_VSCODE_TLS_KEY_FILE",
         "LOCAL_VSCODE_TLS_CERT_FILE",
+        "VSCODE_GATEWAY_CONTROL_CA_FILE",
     )
     if any(not values.get(key) for key in required_values):
         raise RuntimeError("local_gateway_configuration_incomplete")
@@ -968,6 +1020,7 @@ def validate_local_services(env_file: str) -> None:
         or control.netloc.lower() != public.netloc.lower()
         or control.username
         or control.password
+        or not _is_loopback_host(control.hostname or "")
         or control.path != "/_control/lease"
         or control.query
         or control.fragment
@@ -990,6 +1043,7 @@ def validate_local_services(env_file: str) -> None:
         "TLS_CERT_FILE",
         "LOCAL_VSCODE_TLS_KEY_FILE",
         "LOCAL_VSCODE_TLS_CERT_FILE",
+        "VSCODE_GATEWAY_CONTROL_CA_FILE",
     ):
         if not Path(values[key]).is_file():
             raise RuntimeError("local_tls_file_missing")
@@ -1006,6 +1060,15 @@ def validate_local_services(env_file: str) -> None:
         raise RuntimeError("local_gateway_script_missing")
     if not shutil.which("curl"):
         raise RuntimeError("curl_missing_for_local_tls_health_check")
+
+
+def _is_loopback_host(hostname: str) -> bool:
+    if hostname.lower().endswith(".localhost") or hostname.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
 
 
 def _wait_for_https(
@@ -1083,13 +1146,9 @@ def launch_local_gateway(env_file: str) -> subprocess.Popen:
         "VSCODE_GATEWAY_ACCESS_PASSWORD",
         "TLS_KEY_FILE",
         "TLS_CERT_FILE",
-        "NODE_EXTRA_CA_CERTS",
     }
     env.update({key: value for key, value in values.items() if key in gateway_keys})
     env["OPENLABS_EXPECTED_SANDBOX_CREATED_AT"] = EXPECTED
-    cert = env.get("TLS_CERT_FILE")
-    if cert:
-        env["NODE_EXTRA_CA_CERTS"] = cert
     root = Path(__file__).resolve().parent.parent
     script = root / "services" / "same-site-gateway" / "server.mjs"
     process = subprocess.Popen(
@@ -1131,7 +1190,7 @@ def _start_local_services(
     _wait_for_https(
         gateway_process,
         gateway_health,
-        values["TLS_CERT_FILE"],
+        values["VSCODE_GATEWAY_CONTROL_CA_FILE"],
         timeout=10,
     )
     diagnostic_file = state_dir / "diagnostic.jsonl"
@@ -1151,7 +1210,7 @@ def _start_local_services(
     _wait_for_https(
         vite_process,
         values["VSCODE_SESSION_ORIGIN"],
-        values["LOCAL_VSCODE_TLS_CERT_FILE"],
+        values["VSCODE_GATEWAY_CONTROL_CA_FILE"],
         timeout=30,
     )
 
@@ -1208,6 +1267,16 @@ def _run_automatic_setup(
         expires_at=expires_at,
         services_ready=True,
     )
+    board_url = _load_env_file(env_file)["VSCODE_SESSION_ORIGIN"]
+    board_opened = _open_whiteboard_in_chrome(board_url)
+    instruction = (
+        "Click Vs in the whiteboard, complete local access and editor sign-in, "
+        "then create and run hello.py. The controller will stop automatically "
+        "at minute 10."
+    )
+    if not board_opened:
+        instruction = f"Open {board_url} in Chrome. " + instruction
+    _notify_operator("AI Builder L1: manual acceptance", instruction)
     return hostname, expires_at
 
 
@@ -1367,6 +1436,11 @@ def main() -> int:
     if state_dir.exists():
         print("CONTROLLER_ABORTED: prior watchdog state exists; reconcile by GET before another run.", file=sys.stderr)
         return 2
+    _notify_operator(
+        "AI Builder L1: Lab Token required",
+        "Enter the Lab Token once at the hidden prompt in this Terminal. "
+        "The controller will run the experiment automatically.",
+    )
     token = getpass.getpass("Lab Token (hidden input, entered once): ")
     if not token.startswith("plk_"):
         print("CONTROLLER_ABORTED: invalid credential format.", file=sys.stderr)

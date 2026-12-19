@@ -248,40 +248,39 @@ const tlsUpgradeStatus = (options, ca) =>
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
       port: 8080,
     });
-    const control = await tlsRequest(
-      {
-        hostname: "127.0.0.1",
-        port: gatewayPort,
-        servername: "editor.l1.test",
-        method: "POST",
-        path: "/_control/lease",
-        headers: {
-          Host: gatewayHost,
-          Authorization: `Bearer ${secrets.control}`,
-          "Content-Type": "application/json",
-          "Content-Length": Buffer.byteLength(leaseBody),
+    const postLease = (body, authorization = `Bearer ${secrets.control}`) =>
+      tlsRequest(
+        {
+          hostname: "127.0.0.1",
+          port: gatewayPort,
+          servername: "editor.l1.test",
+          method: "POST",
+          path: "/_control/lease",
+          headers: {
+            Host: gatewayHost,
+            Authorization: authorization,
+            "Content-Type": "application/json",
+            "Content-Length": Buffer.byteLength(body),
+          },
         },
-      },
-      leaseBody,
-      cert,
-    );
+        body,
+        cert,
+      );
+    const control = await postLease(leaseBody);
     assert.equal(control.status, 204);
-    const deniedControl = await tlsRequest(
-      {
-        hostname: "127.0.0.1",
-        port: gatewayPort,
-        servername: "editor.l1.test",
-        method: "POST",
-        path: "/_control/lease",
-        headers: {
-          Host: gatewayHost,
-          Authorization: "Bearer wrong",
-          "Content-Length": 0,
-        },
-      },
-      null,
-      cert,
-    );
+    const invalidHostLease = JSON.stringify({
+      ...JSON.parse(leaseBody),
+      previewUrl: "https://unapproved.preview.invalid/session/opaque",
+    });
+    const unapprovedHost = await postLease(invalidHostLease);
+    assert.equal(unapprovedHost.status, 400);
+    const expiredLease = JSON.stringify({
+      ...JSON.parse(leaseBody),
+      expiresAt: new Date(Date.now() - 1_000).toISOString(),
+    });
+    const expired = await postLease(expiredLease);
+    assert.equal(expired.status, 400);
+    const deniedControl = await postLease("", "Bearer wrong");
     assert.equal(deniedControl.status, 403);
 
     const executablePath =
@@ -506,6 +505,8 @@ const tlsUpgradeStatus = (options, ca) =>
         cookiePathNormalized: true,
         websocketEcho: true,
         controlKeyRejected: true,
+        unapprovedPreviewHostRejected: true,
+        expiredLeaseRejected: true,
         wrongHttpOriginRejected: true,
         wrongWebSocketOriginRejected: true,
         previewPathTraversalRejected: true,

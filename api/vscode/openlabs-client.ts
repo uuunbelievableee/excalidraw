@@ -1,3 +1,5 @@
+import { VscodeSessionFailure } from "./session-service.js";
+
 const OPENLABS_API_BASE = "https://openlabs.live/api/builder-sandbox/v1";
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -353,82 +355,43 @@ export const createOpenLabsSessionProvider = (
   authMode: OpenLabsCodeServerAuthMode = "password",
 ): import("./session-service").VscodeSessionProvider => {
   const issuePreview = async () => {
-    const preview = await client.createCodeServerPreview();
-    const expiresAt =
-      typeof preview.expiresAt === "string"
-        ? Date.parse(preview.expiresAt)
-        : NaN;
-    if (
-      preview.port !== 8080 ||
-      !isSafePreviewUrl(preview.url) ||
-      !Number.isFinite(expiresAt) ||
-      expiresAt <= Date.now()
-    ) {
-      throw new Error("openlabs_unavailable");
-    }
+    try {
+      const preview = await client.createCodeServerPreview();
+      const expiresAt =
+        typeof preview.expiresAt === "string"
+          ? Date.parse(preview.expiresAt)
+          : NaN;
+      if (
+        preview.port !== 8080 ||
+        !isSafePreviewUrl(preview.url) ||
+        !Number.isFinite(expiresAt) ||
+        expiresAt <= Date.now()
+      ) {
+        throw new Error("invalid_preview");
+      }
 
-    return {
-      provider: "openlabs" as const,
-      previewUrl: preview.url,
-      expiresAt: new Date(expiresAt).toISOString(),
-    };
+      return {
+        provider: "openlabs" as const,
+        previewUrl: preview.url,
+        expiresAt: new Date(expiresAt).toISOString(),
+      };
+    } catch {
+      throw new VscodeSessionFailure("preview_signing");
+    }
   };
 
   const open = async () => {
-    if (!lifecycleEnabled) {
-      throw new Error("openlabs_unavailable");
-    }
-
-    let status = await client.getSandbox();
-    let sandbox = getSandboxRecord(status);
-
-    if (
-      sandbox &&
-      !isUnidentifiedTransition(sandbox) &&
-      !hasExpectedIdentity(
-        sandbox,
-        expectedSandboxCreatedAt,
-        allowNewSandbox && !expectedSandboxCreatedAt,
-      )
-    ) {
-      throw new Error("openlabs_unavailable");
-    }
-
-    const state = sandbox?.state;
-    if (!sandbox && (!allowNewSandbox || expectedSandboxCreatedAt)) {
-      throw new Error("openlabs_unavailable");
-    }
-    if (!sandbox || state === "stopped") {
-      // This endpoint is scoped to the account's single sandbox; no machine ID
-      // or caller-controlled target is accepted.
-      await client.startSandbox();
-    } else if (
-      state !== "started" &&
-      state !== "starting" &&
-      state !== "creating"
-    ) {
-      throw new Error("openlabs_unavailable");
-    }
-
-    const deadline = Date.now() + SANDBOX_START_TIMEOUT_MS;
-    while (true) {
-      status = await client.getSandbox();
-      sandbox = getSandboxRecord(status);
-      if (!sandbox) {
-        if (Date.now() >= deadline) {
-          throw new Error("openlabs_unavailable");
-        }
-        await sleep(SANDBOX_POLL_INTERVAL_MS);
-        continue;
+    try {
+      if (!lifecycleEnabled) {
+        throw new Error("openlabs_unavailable");
       }
-      if (isUnidentifiedTransition(sandbox)) {
-        if (Date.now() >= deadline) {
-          throw new Error("openlabs_unavailable");
-        }
-        await sleep(SANDBOX_POLL_INTERVAL_MS);
-        continue;
-      }
+
+      let status = await client.getSandbox();
+      let sandbox = getSandboxRecord(status);
+
       if (
+        sandbox &&
+        !isUnidentifiedTransition(sandbox) &&
         !hasExpectedIdentity(
           sandbox,
           expectedSandboxCreatedAt,
@@ -437,42 +400,93 @@ export const createOpenLabsSessionProvider = (
       ) {
         throw new Error("openlabs_unavailable");
       }
-      if (sandbox.state === "started") {
-        break;
+
+      const state = sandbox?.state;
+      if (!sandbox && (!allowNewSandbox || expectedSandboxCreatedAt)) {
+        throw new Error("openlabs_unavailable");
       }
-      if (
-        sandbox.state !== "starting" &&
-        sandbox.state !== "creating" &&
-        sandbox.state !== "stopped"
+      if (!sandbox || state === "stopped") {
+        // This endpoint is scoped to the account's single sandbox; no machine ID
+        // or caller-controlled target is accepted.
+        await client.startSandbox();
+      } else if (
+        state !== "started" &&
+        state !== "starting" &&
+        state !== "creating"
       ) {
         throw new Error("openlabs_unavailable");
       }
-      if (Date.now() >= deadline) {
-        throw new Error("openlabs_unavailable");
-      }
-      await sleep(SANDBOX_POLL_INTERVAL_MS);
-    }
 
-    if (!expectedSandboxCreatedAt) {
-      await client.installCodeServer();
+      const deadline = Date.now() + SANDBOX_START_TIMEOUT_MS;
+      while (true) {
+        status = await client.getSandbox();
+        sandbox = getSandboxRecord(status);
+        if (!sandbox) {
+          if (Date.now() >= deadline) {
+            throw new Error("openlabs_unavailable");
+          }
+          await sleep(SANDBOX_POLL_INTERVAL_MS);
+          continue;
+        }
+        if (isUnidentifiedTransition(sandbox)) {
+          if (Date.now() >= deadline) {
+            throw new Error("openlabs_unavailable");
+          }
+          await sleep(SANDBOX_POLL_INTERVAL_MS);
+          continue;
+        }
+        if (
+          !hasExpectedIdentity(
+            sandbox,
+            expectedSandboxCreatedAt,
+            allowNewSandbox && !expectedSandboxCreatedAt,
+          )
+        ) {
+          throw new Error("openlabs_unavailable");
+        }
+        if (sandbox.state === "started") {
+          break;
+        }
+        if (
+          sandbox.state !== "starting" &&
+          sandbox.state !== "creating" &&
+          sandbox.state !== "stopped"
+        ) {
+          throw new Error("openlabs_unavailable");
+        }
+        if (Date.now() >= deadline) {
+          throw new Error("openlabs_unavailable");
+        }
+        await sleep(SANDBOX_POLL_INTERVAL_MS);
+      }
+
+      if (!expectedSandboxCreatedAt) {
+        await client.installCodeServer();
+      }
+      await client.startCodeServer(authMode);
+      await client.waitForCodeServer(authMode);
+    } catch {
+      throw new VscodeSessionFailure("provider");
     }
-    await client.startCodeServer(authMode);
-    await client.waitForCodeServer(authMode);
 
     return issuePreview();
   };
 
   const refresh = async () => {
-    if (!lifecycleEnabled || !expectedSandboxCreatedAt) {
-      throw new Error("openlabs_unavailable");
-    }
-    const sandbox = getSandboxRecord(await client.getSandbox());
-    if (
-      !sandbox ||
-      sandbox.state !== "started" ||
-      !hasExpectedIdentity(sandbox, expectedSandboxCreatedAt)
-    ) {
-      throw new Error("openlabs_unavailable");
+    try {
+      if (!lifecycleEnabled || !expectedSandboxCreatedAt) {
+        throw new Error("openlabs_unavailable");
+      }
+      const sandbox = getSandboxRecord(await client.getSandbox());
+      if (
+        !sandbox ||
+        sandbox.state !== "started" ||
+        !hasExpectedIdentity(sandbox, expectedSandboxCreatedAt)
+      ) {
+        throw new Error("openlabs_unavailable");
+      }
+    } catch {
+      throw new VscodeSessionFailure("provider");
     }
     return issuePreview();
   };

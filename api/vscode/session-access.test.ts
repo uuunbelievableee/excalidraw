@@ -109,6 +109,19 @@ describe("deployed editor session access", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("requires the same access gate and fixed identity for the gateway provider", async () => {
+    vi.stubEnv("VSCODE_SESSION_PROVIDER", "openlabs-gateway");
+    vi.stubEnv("VSCODE_SESSION_ACCESS_KEY", undefined);
+    expect((await request()).status).toBe(503);
+    vi.stubEnv("VSCODE_SESSION_ACCESS_KEY", key);
+    vi.stubEnv("OPENLABS_EXPECTED_SANDBOX_CREATED_AT", undefined);
+    expect((await request()).status).toBe(503);
+    vi.stubEnv("OPENLABS_EXPECTED_SANDBOX_CREATED_AT", createdAt);
+    vi.stubEnv("OPENLABS_ALLOW_NEW_SANDBOX", "true");
+    expect((await request()).status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("serves only the access form on GET and rejects wrong passwords and origins", async () => {
     const form = await request({ method: "GET", query: { access: "1" } });
     expect(form.status).toBe(200);
@@ -217,10 +230,13 @@ describe("deployed editor session access", () => {
 
     expect(
       (
-        await request({}, {
-          host: new URL(previewOrigin).host,
-          origin: previewOrigin,
-        })
+        await request(
+          {},
+          {
+            host: new URL(previewOrigin).host,
+            origin: previewOrigin,
+          },
+        )
       ).status,
     ).toBe(401);
     const loginResponse = await request(
@@ -235,27 +251,36 @@ describe("deployed editor session access", () => {
     const cookie = loginResponse.headers.get("Set-Cookie")!.split(";")[0];
     expect(
       (
-        await request({}, {
-          host: new URL(previewOrigin).host,
-          origin: previewOrigin,
-          cookie,
-        })
+        await request(
+          {},
+          {
+            host: new URL(previewOrigin).host,
+            origin: previewOrigin,
+            cookie,
+          },
+        )
       ).body,
     ).toMatchObject({ provider: "mock" });
     expect(
       (
-        await request({}, {
-          host: new URL(previewOrigin).host,
-          origin: "https://other.example",
-        })
+        await request(
+          {},
+          {
+            host: new URL(previewOrigin).host,
+            origin: "https://other.example",
+          },
+        )
       ).status,
     ).toBe(403);
     expect(
       (
-        await request({}, {
-          host: "other.example",
-          origin: previewOrigin,
-        })
+        await request(
+          {},
+          {
+            host: "other.example",
+            origin: previewOrigin,
+          },
+        )
       ).status,
     ).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();

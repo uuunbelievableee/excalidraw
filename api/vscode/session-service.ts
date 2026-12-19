@@ -10,6 +10,27 @@ export type SessionResponse =
   | ({ status: "ready" } & VscodeSession)
   | { error: "method_not_allowed" | "invalid_request" | "session_unavailable" };
 
+export type SessionFailureStage =
+  | "provider"
+  | "preview_signing"
+  | "gateway_lease";
+
+export class VscodeSessionFailure extends Error {
+  constructor(readonly stage: SessionFailureStage) {
+    super(
+      stage === "gateway_lease"
+        ? "gateway_unavailable"
+        : "openlabs_unavailable",
+    );
+    this.name = "VscodeSessionFailure";
+  }
+}
+
+export type SessionFailureEvent = {
+  stage: SessionFailureStage;
+  action: VscodeSessionAction;
+};
+
 export interface VscodeSessionProvider {
   open(): Promise<VscodeSession>;
   refresh(): Promise<VscodeSession>;
@@ -115,7 +136,16 @@ export const handleVscodeSessionRequest = async (
   method: string | undefined,
   body: unknown,
   provider: VscodeSessionProvider = mockVscodeSessionProvider,
+  onFailure?: (event: SessionFailureEvent) => void,
 ): Promise<{ statusCode: number; body: SessionResponse }> => {
+  const reportFailure = (event: SessionFailureEvent) => {
+    try {
+      onFailure?.(event);
+    } catch {
+      // Diagnostics must never alter the public session response.
+    }
+  };
+
   if (method !== "POST") {
     return {
       statusCode: 405,
@@ -137,6 +167,7 @@ export const handleVscodeSessionRequest = async (
   try {
     const session = await provider[body.action]();
     if (!isValidSession(session)) {
+      reportFailure({ stage: "provider", action: body.action });
       return {
         statusCode: 503,
         body: { error: "session_unavailable" },
@@ -147,8 +178,12 @@ export const handleVscodeSessionRequest = async (
       statusCode: 200,
       body: { status: "ready", ...session },
     };
-  } catch {
+  } catch (error) {
     // Do not return provider exceptions, which may contain request data.
+    reportFailure({
+      stage: error instanceof VscodeSessionFailure ? error.stage : "provider",
+      action: body.action,
+    });
     return {
       statusCode: 503,
       body: { error: "session_unavailable" },

@@ -98,6 +98,7 @@ export const getVscodeSessionProvider = (
           controlUrl: environment.VSCODE_GATEWAY_CONTROL_URL,
           publicUrl: environment.VSCODE_GATEWAY_PUBLIC_URL,
           controlToken: environment.VSCODE_GATEWAY_CONTROL_TOKEN,
+          controlCaFile: environment.VSCODE_GATEWAY_CONTROL_CA_FILE,
           expectedSandboxCreatedAt,
         },
         fetchImpl,

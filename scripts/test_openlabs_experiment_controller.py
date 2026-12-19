@@ -28,6 +28,31 @@ def wait_for_phase(state_file: Path, phases: set[str], timeout: float = 6.0) -> 
 
 
 class DetachedWatchdogTests(unittest.TestCase):
+    def test_macos_manual_action_reminder_uses_notification_and_sound(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import openlabs_experiment_controller as controller
+
+        with patch.object(controller.sys, "platform", "darwin"), patch.object(
+            controller.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess([], 0),
+        ) as run:
+            controller._notify_operator(
+                "AI Builder L1", "Open the board and run hello.py."
+            )
+            self.assertTrue(
+                controller._open_whiteboard_in_chrome("https://localhost:3000")
+            )
+
+        calls = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0][:2], ["osascript", "-e"])
+        self.assertIn("Open the board", calls[0][2])
+        self.assertEqual(calls[1], ["afplay", "/System/Library/Sounds/Glass.aiff"])
+        self.assertEqual(
+            calls[2], ["open", "-a", "Google Chrome", "https://localhost:3000"]
+        )
+
     def test_main_accepts_one_hidden_token_then_enters_automatic_control_once(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         import openlabs_experiment_controller as controller
@@ -180,11 +205,22 @@ class DetachedWatchdogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             env_file = root / "local.env"
-            env_file.write_text("OPENLABS_PREVIEW_HOSTS=\n", encoding="utf-8")
+            env_file.write_text(
+                "OPENLABS_PREVIEW_HOSTS=\n"
+                "VSCODE_SESSION_ORIGIN=https://localhost:3000\n",
+                encoding="utf-8",
+            )
             env_file.chmod(0o600)
             state_dir = root / "runtime"
             state_dir.mkdir(mode=0o700)
-            with patch("openlabs_experiment_controller._start_local_services") as start_services:
+            with (
+                patch("openlabs_experiment_controller._start_local_services") as start_services,
+                patch(
+                    "openlabs_experiment_controller._open_whiteboard_in_chrome",
+                    return_value=False,
+                ),
+                patch("openlabs_experiment_controller._notify_operator"),
+            ):
                 hostname, expiry = _run_automatic_setup(
                     client, "plk_TEST_FIXTURE", str(env_file), state_dir
                 )
@@ -286,6 +322,7 @@ class DetachedWatchdogTests(unittest.TestCase):
                         "VSCODE_SESSION_ORIGIN=https://board.l1.test:3000",
                         "VSCODE_GATEWAY_PUBLIC_URL=https://editor.l1.test:3001/",
                         "VSCODE_GATEWAY_CONTROL_URL=https://editor.l1.test:3001/_control/lease",
+                        "VSCODE_GATEWAY_CONTROL_CA_FILE=/tmp/test-gateway-ca.pem",
                         "VSCODE_GATEWAY_CONTROL_TOKEN=" + "c" * 64,
                         "VSCODE_GATEWAY_ACCESS_PASSWORD=gateway-password-fixture",
                         "VSCODE_SESSION_ACCESS_KEY=" + "a" * 64,
@@ -305,6 +342,11 @@ class DetachedWatchdogTests(unittest.TestCase):
             self.assertEqual(child_env["VSCODE_SESSION_PROVIDER"], "openlabs-gateway")
             self.assertEqual(child_env["OPENLABS_ALLOW_NEW_SANDBOX"], "false")
             self.assertEqual(child_env["OPENLABS_CODE_SERVER_AUTH_MODE"], "password")
+            self.assertEqual(
+                child_env["VSCODE_GATEWAY_CONTROL_CA_FILE"],
+                "/tmp/test-gateway-ca.pem",
+            )
+            self.assertNotIn("NODE_EXTRA_CA_CERTS", child_env)
             self.assertNotIn("VSCODE_GATEWAY_ACCESS_PASSWORD", child_env)
             self.assertEqual(
                 child_env["VSCODE_SESSION_DIAGNOSTIC_FILE"], str(diagnostics)
@@ -464,15 +506,16 @@ class DetachedWatchdogTests(unittest.TestCase):
             key.write_text("offline private key fixture")
             key.chmod(0o600)
             lines = {
-                "VSCODE_SESSION_ORIGIN": "https://board.l1.test:3000",
+                "VSCODE_SESSION_ORIGIN": "https://localhost:3000",
                 "VSCODE_SESSION_ACCESS_KEY": "a" * 64,
-                "VSCODE_GATEWAY_PUBLIC_URL": "https://editor.l1.test:3001/",
-                "VSCODE_GATEWAY_CONTROL_URL": "https://editor.l1.test:3001/_control/lease",
+                "VSCODE_GATEWAY_PUBLIC_URL": "https://localhost:3001/",
+                "VSCODE_GATEWAY_CONTROL_URL": "https://localhost:3001/_control/lease",
                 "VSCODE_GATEWAY_CONTROL_TOKEN": "c" * 64,
+                "VSCODE_GATEWAY_CONTROL_CA_FILE": str(cert),
                 "VSCODE_GATEWAY_ACCESS_PASSWORD": "gateway-password-fixture",
-                "GATEWAY_PUBLIC_HOST": "editor.l1.test:3001",
+                "GATEWAY_PUBLIC_HOST": "localhost:3001",
                 "GATEWAY_PORT": "3001",
-                "GATEWAY_BOARD_ORIGIN": "https://board.l1.test:3000",
+                "GATEWAY_BOARD_ORIGIN": "https://localhost:3000",
                 "OPENLABS_PREVIEW_HOSTS": "preview.openlabs.example",
                 "GATEWAY_BIND_HOST": "127.0.0.1",
                 "LOCAL_VSCODE_HTTPS_ENABLED": "true",

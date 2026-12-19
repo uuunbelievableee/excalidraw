@@ -1,4 +1,5 @@
 import path from "path";
+import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
@@ -14,13 +15,56 @@ import { APP_ROUTES } from "./app_routes";
 import { MERMAID_CHUNKS_LIST_NAME } from "./data/cacheMermaidChunks";
 
 import type { Plugin, Rollup } from "vite";
-import { handleVscodeSessionRequest } from "../api/vscode/session-service";
+import {
+  handleVscodeSessionRequest,
+  type SessionFailureEvent,
+  type SessionFailureStage,
+} from "../api/vscode/session-service";
 import { getVscodeSessionProvider } from "../api/vscode/provider";
+import {
+  createSessionAccess,
+  editorAccessGrantedPage,
+  editorAccessPage,
+} from "../api/vscode/session-access";
 
 const vscodeSessionApiPlugin = (
   environment: Record<string, string | undefined>,
 ): Plugin => {
-  const provider = getVscodeSessionProvider(environment);
+  const gated =
+    environment.VSCODE_SESSION_PROVIDER === "openlabs-gateway" ||
+    Boolean(
+      environment.VSCODE_SESSION_ORIGIN ||
+        environment.VSCODE_SESSION_ACCESS_KEY,
+    );
+  const access = gated
+    ? createSessionAccess(environment as NodeJS.ProcessEnv)
+    : null;
+  // Refuse to initialize a real provider unless its local request gate exists.
+  const provider = getVscodeSessionProvider(
+    environment.VSCODE_SESSION_PROVIDER === "openlabs" || (gated && !access)
+      ? { VSCODE_SESSION_PROVIDER: "unavailable" }
+      : environment,
+  );
+  const writeDiagnostic = (
+    event: { stage: SessionFailureStage } & Partial<SessionFailureEvent>,
+  ) => {
+    const details = event.action
+      ? { stage: event.stage, action: event.action }
+      : { stage: event.stage };
+    const line = "VSCODE_SESSION_FAILURE " + JSON.stringify(details) + "\n";
+    const diagnosticFile = environment.VSCODE_SESSION_DIAGNOSTIC_FILE;
+    if (diagnosticFile) {
+      try {
+        if (statSync(diagnosticFile).size >= 8192) return;
+        appendFileSync(diagnosticFile, line, { encoding: "utf8", mode: 0o600 });
+        return;
+      } catch {
+        // Keep the API response stable if local diagnostics cannot be written.
+      }
+    }
+    console.warn(line.trimEnd());
+  };
+  const reportFailure = (event: SessionFailureEvent) => writeDiagnostic(event);
 
   return {
     name: "vscode-session-api",
@@ -45,7 +89,8 @@ const vscodeSessionApiPlugin = (
           );
           return;
         }
-        if (req.url?.split("?")[0] !== "/api/vscode/session") {
+        const requestUrl = new URL(req.url ?? "/", "https://localhost");
+        if (requestUrl.pathname !== "/api/vscode/session") {
           return next();
         }
 
@@ -61,10 +106,112 @@ const vscodeSessionApiPlugin = (
           res.end(JSON.stringify(body));
         };
 
-        if (req.method !== "POST") {
-          void handleVscodeSessionRequest(req.method, undefined, provider).then(
-            ({ statusCode, body }) => respond(statusCode, body),
+        const contentType = (expected: string) => {
+          const value = req.headers["content-type"];
+          return (
+            typeof value === "string" &&
+            value.split(";")[0].trim().toLowerCase() === expected
           );
+        };
+
+        if (gated) {
+          if (!access) {
+            writeDiagnostic({ stage: "provider" });
+            respond(503, { error: "session_unavailable" });
+            return;
+          }
+          const requestHost = req.headers.host ?? req.headers[":authority"];
+          const hostAllowed = access.permitsHost(requestHost);
+          const originAllowed =
+            req.method !== "POST" || access.permitsOrigin(req.headers.origin);
+          if (!hostAllowed || !originAllowed) {
+            respond(403, { error: "access_denied" });
+            return;
+          }
+
+          const accessPage = requestUrl.searchParams.get("access") === "1";
+          if (accessPage) {
+            if (requestUrl.searchParams.size !== 1) {
+              respond(404, { error: "invalid_request" });
+              return;
+            }
+            if (req.method === "GET") {
+              res.statusCode = 200;
+              res.setHeader("Referrer-Policy", "same-origin");
+              res.setHeader("Content-Type", "text/html; charset=utf-8");
+              res.setHeader(
+                "Content-Security-Policy",
+                "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+              );
+              res.end(editorAccessPage);
+              return;
+            }
+            if (req.method !== "POST") {
+              respond(405, { error: "method_not_allowed" });
+              return;
+            }
+            if (!contentType("application/x-www-form-urlencoded")) {
+              respond(415, { error: "invalid_request" });
+              return;
+            }
+            const formChunks: Buffer[] = [];
+            let formSize = 0;
+            req.on("data", (chunk: Buffer) => {
+              formSize += chunk.length;
+              if (formSize > 4096 && !res.writableEnded) {
+                respond(413, { error: "invalid_request" });
+                req.destroy();
+                return;
+              }
+              formChunks.push(chunk);
+            });
+            req.on("end", () => {
+              if (res.writableEnded) return;
+              const form = new URLSearchParams(
+                Buffer.concat(formChunks).toString("utf8"),
+              );
+              const cookie =
+                form.size === 1
+                  ? access.authenticate({ accessKey: form.get("accessKey") })
+                  : null;
+              if (!cookie) {
+                respond(401, { error: "access_required" });
+                return;
+              }
+              res.setHeader("Referrer-Policy", "same-origin");
+              res.setHeader("Content-Type", "text/html; charset=utf-8");
+              res.setHeader(
+                "Content-Security-Policy",
+                "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+              );
+              res.setHeader("Set-Cookie", cookie);
+              res.end(editorAccessGrantedPage);
+            });
+            return;
+          }
+          if (requestUrl.searchParams.size !== 0) {
+            respond(404, { error: "invalid_request" });
+            return;
+          }
+          if (req.method === "POST") {
+            if (!access.hasSession(req.headers.cookie)) {
+              respond(401, { error: "access_required" });
+              return;
+            }
+            if (!contentType("application/json")) {
+              respond(415, { error: "invalid_request" });
+              return;
+            }
+          }
+        }
+
+        if (req.method !== "POST") {
+          void handleVscodeSessionRequest(
+            req.method,
+            undefined,
+            provider,
+            reportFailure,
+          ).then(({ statusCode, body }) => respond(statusCode, body));
           return;
         }
 
@@ -100,6 +247,7 @@ const vscodeSessionApiPlugin = (
             req.method,
             body,
             provider,
+            reportFailure,
           );
           respond(result.statusCode, result.body);
         });
@@ -240,17 +388,18 @@ export default defineConfig(({ mode }) => {
   const envVars = loadEnv(mode, `../`, [
     "VITE_",
     "VSCODE_SESSION_PROVIDER",
-    "OPENLABS_TOKEN",
-    "OPENLABS_EXPECTED_SANDBOX_CREATED_AT",
-    "OPENLABS_SANDBOX_LIFECYCLE_ENABLED",
-    "OPENLABS_ALLOW_NEW_SANDBOX",
-    "OPENLABS_CODE_SERVER_AUTH_ENABLED",
     "LOCAL_CODE_SERVER_HOST",
     "LOCAL_VSCODE_GATEWAY_ENABLED",
   ]);
   const localVscodeGatewayEnabled =
     envVars.LOCAL_VSCODE_GATEWAY_ENABLED === "true" ||
     process.env.LOCAL_VSCODE_GATEWAY_ENABLED === "true";
+  const localHttpsEnabled = process.env.LOCAL_VSCODE_HTTPS_ENABLED === "true";
+  const localTlsCert = process.env.LOCAL_VSCODE_TLS_CERT_FILE;
+  const localTlsKey = process.env.LOCAL_VSCODE_TLS_KEY_FILE;
+  if (localHttpsEnabled && (!localTlsCert || !localTlsKey)) {
+    throw new Error("Local HTTPS requires a certificate and key file.");
+  }
   // mermaid (+ its many deps & per-diagram chunks) is lazy-loaded and large,
   // so we don't precache it (the app caches it once the TTD dialog is opened,
   // see `cacheMermaidChunks`). Populated at build time by `lazyChunksPlugin`.
@@ -259,8 +408,16 @@ export default defineConfig(({ mode }) => {
   return {
     server: {
       port: Number(envVars.VITE_APP_PORT || 3000),
-      ...(localVscodeGatewayEnabled
+      ...(localVscodeGatewayEnabled || localHttpsEnabled
         ? { host: "127.0.0.1", strictPort: true }
+        : {}),
+      ...(localHttpsEnabled
+        ? {
+            https: {
+              cert: readFileSync(localTlsCert!),
+              key: readFileSync(localTlsKey!),
+            },
+          }
         : {}),
       // open the browser
       open: !localVscodeGatewayEnabled,
@@ -391,19 +548,27 @@ export default defineConfig(({ mode }) => {
         VSCODE_SESSION_PROVIDER:
           envVars.VSCODE_SESSION_PROVIDER ??
           process.env.VSCODE_SESSION_PROVIDER,
-        OPENLABS_TOKEN: envVars.OPENLABS_TOKEN ?? process.env.OPENLABS_TOKEN,
+        VSCODE_SESSION_ORIGIN: process.env.VSCODE_SESSION_ORIGIN,
+        VSCODE_SESSION_ACCESS_KEY: process.env.VSCODE_SESSION_ACCESS_KEY,
+        VSCODE_SESSION_DIAGNOSTIC_FILE:
+          process.env.VSCODE_SESSION_DIAGNOSTIC_FILE,
+        OPENLABS_TOKEN: process.env.OPENLABS_TOKEN,
         OPENLABS_EXPECTED_SANDBOX_CREATED_AT:
-          envVars.OPENLABS_EXPECTED_SANDBOX_CREATED_AT ??
           process.env.OPENLABS_EXPECTED_SANDBOX_CREATED_AT,
         OPENLABS_SANDBOX_LIFECYCLE_ENABLED:
-          envVars.OPENLABS_SANDBOX_LIFECYCLE_ENABLED ??
           process.env.OPENLABS_SANDBOX_LIFECYCLE_ENABLED,
-        OPENLABS_ALLOW_NEW_SANDBOX:
-          envVars.OPENLABS_ALLOW_NEW_SANDBOX ??
-          process.env.OPENLABS_ALLOW_NEW_SANDBOX,
+        OPENLABS_ALLOW_NEW_SANDBOX: process.env.OPENLABS_ALLOW_NEW_SANDBOX,
         OPENLABS_CODE_SERVER_AUTH_ENABLED:
-          envVars.OPENLABS_CODE_SERVER_AUTH_ENABLED ??
           process.env.OPENLABS_CODE_SERVER_AUTH_ENABLED,
+        OPENLABS_CODE_SERVER_AUTH_MODE:
+          process.env.OPENLABS_CODE_SERVER_AUTH_MODE,
+        OPENLABS_SIGNED_PREVIEW_AUTH_ENABLED:
+          process.env.OPENLABS_SIGNED_PREVIEW_AUTH_ENABLED,
+        VSCODE_GATEWAY_PUBLIC_URL: process.env.VSCODE_GATEWAY_PUBLIC_URL,
+        VSCODE_GATEWAY_CONTROL_URL: process.env.VSCODE_GATEWAY_CONTROL_URL,
+        VSCODE_GATEWAY_CONTROL_TOKEN: process.env.VSCODE_GATEWAY_CONTROL_TOKEN,
+        VSCODE_GATEWAY_CONTROL_CA_FILE:
+          process.env.VSCODE_GATEWAY_CONTROL_CA_FILE,
         LOCAL_CODE_SERVER_HOST:
           envVars.LOCAL_CODE_SERVER_HOST ?? process.env.LOCAL_CODE_SERVER_HOST,
         LOCAL_VSCODE_GATEWAY_ENABLED: localVscodeGatewayEnabled

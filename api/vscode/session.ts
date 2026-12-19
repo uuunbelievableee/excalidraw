@@ -4,6 +4,10 @@ import {
   editorAccessPage,
 } from "./session-access.js";
 import { handleVscodeSessionRequest } from "./session-service.js";
+import type {
+  SessionFailureStage,
+  VscodeSessionAction,
+} from "./session-service.js";
 import { getVscodeSessionProvider } from "./provider.js";
 
 type ApiRequest = {
@@ -18,6 +22,15 @@ type ApiResponse = {
   status(code: number): ApiResponse;
   json(value: unknown): void;
   send(value: string): void;
+};
+
+const logSessionFailure = (
+  stage: SessionFailureStage,
+  action: VscodeSessionAction | "unknown",
+) => {
+  // Fixed allowlisted fields only: never log the request, exception, URL, or
+  // any credential/lease data.
+  console.warn("VSCODE_SESSION_FAILURE " + JSON.stringify({ stage, action }));
 };
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -36,7 +49,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     env.VSCODE_SESSION_ORIGIN || !previewOrigin
       ? env
       : { ...env, VSCODE_SESSION_ORIGIN: previewOrigin };
-  const realSandbox = env.VSCODE_SESSION_PROVIDER === "openlabs";
+  const realSandbox =
+    env.VSCODE_SESSION_PROVIDER === "openlabs" ||
+    env.VSCODE_SESSION_PROVIDER === "openlabs-gateway";
   const gated =
     env.VERCEL_ENV === "preview" ||
     realSandbox ||
@@ -51,6 +66,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         (!env.OPENLABS_EXPECTED_SANDBOX_CREATED_AT ||
           env.OPENLABS_ALLOW_NEW_SANDBOX === "true"))
     ) {
+      logSessionFailure(
+        "provider",
+        req.body &&
+          typeof req.body === "object" &&
+          (req.body as { action?: unknown }).action === "open"
+          ? "open"
+          : req.body &&
+            typeof req.body === "object" &&
+            (req.body as { action?: unknown }).action === "refresh"
+          ? "refresh"
+          : "unknown",
+      );
       return res.status(503).json({ error: "session_unavailable" });
     }
     if (
@@ -99,6 +126,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     req.method,
     req.body,
     getVscodeSessionProvider(env),
+    ({ stage, action }) => logSessionFailure(stage, action),
   );
 
   if (result.statusCode === 405) {

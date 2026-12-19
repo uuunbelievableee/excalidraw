@@ -1,15 +1,178 @@
+import { execFileSync, spawn } from "node:child_process";
+import { createServer } from "node:https";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { createGatewaySessionProvider } from "./gateway-provider.js";
 import { getVscodeSessionProvider } from "./provider.js";
 
+const fetchWithExtraCa = (url: string, caFile: string) =>
+  new Promise<{ code: number | null; output: string }>((resolve, reject) => {
+    const source = `fetch(${JSON.stringify(
+      url,
+    )}).then((response) => console.log("FETCH_STATUS_" + response.status)).catch((error) => { console.log("FETCH_ERROR_" + (error.cause?.code ?? error.name)); process.exitCode = 1; });`;
+    const child = spawn(process.execPath, ["-e", source], {
+      env: {
+        PATH: process.env.PATH ?? "",
+        NODE_EXTRA_CA_CERTS: caFile,
+      },
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    let output = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => (output += chunk));
+    child.once("error", reject);
+    child.once("exit", (code) => resolve({ code, output: output.trim() }));
+  });
+
 const lease = {
   provider: "openlabs" as const,
   previewUrl: "https://preview.openlabs.example/session/opaque",
-  expiresAt: "2026-12-19T12:00:00.000Z",
+  expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
 };
 
 describe("same-site gateway provider", () => {
+  it("registers a localhost lease with request-scoped CA trust", async () => {
+    const temp = mkdtempSync(path.join(os.tmpdir(), "gateway-control-ca-"));
+    const caKey = path.join(temp, "ca.key");
+    const caFile = path.join(temp, "ca.crt");
+    const leafKey = path.join(temp, "localhost.key");
+    const leafCsr = path.join(temp, "localhost.csr");
+    const leafFile = path.join(temp, "localhost.crt");
+    const extensions = path.join(temp, "localhost.ext");
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=Gateway Test CA",
+        "-addext",
+        "basicConstraints=critical,CA:TRUE",
+        "-addext",
+        "keyUsage=critical,keyCertSign,cRLSign",
+        "-keyout",
+        caKey,
+        "-out",
+        caFile,
+      ],
+      { stdio: "ignore" },
+    );
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-subj",
+        "/CN=localhost",
+        "-keyout",
+        leafKey,
+        "-out",
+        leafCsr,
+      ],
+      { stdio: "ignore" },
+    );
+    writeFileSync(
+      extensions,
+      "basicConstraints=critical,CA:FALSE\n" +
+        "keyUsage=critical,digitalSignature,keyEncipherment\n" +
+        "extendedKeyUsage=serverAuth\n" +
+        "subjectAltName=DNS:localhost,IP:127.0.0.1\n",
+    );
+    execFileSync(
+      "openssl",
+      [
+        "x509",
+        "-req",
+        "-in",
+        leafCsr,
+        "-CA",
+        caFile,
+        "-CAkey",
+        caKey,
+        "-CAcreateserial",
+        "-out",
+        leafFile,
+        "-days",
+        "1",
+        "-sha256",
+        "-extfile",
+        extensions,
+      ],
+      { stdio: "ignore" },
+    );
+
+    let body = "";
+    let authorization = "";
+    let host = "";
+    const server = createServer(
+      { key: readFileSync(leafKey), cert: readFileSync(leafFile) },
+      (request, response) => {
+        authorization = String(request.headers.authorization ?? "");
+        host = String(request.headers.host ?? "");
+        request.setEncoding("utf8");
+        request.on("data", (chunk: string) => (body += chunk));
+        request.on("end", () => {
+          response.writeHead(204);
+          response.end();
+        });
+      },
+    );
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+      });
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("gateway_test_server_address_missing");
+      }
+      await expect(
+        fetchWithExtraCa(`https://127.0.0.1:${address.port}/`, leafFile),
+      ).resolves.toEqual({
+        code: 1,
+        output: "FETCH_ERROR_UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+      });
+      const sandboxCreatedAt = "2026-12-14T18:35:59.828644+00:00";
+      const provider = createGatewaySessionProvider(
+        { open: vi.fn().mockResolvedValue(lease), refresh: vi.fn() },
+        {
+          controlUrl: `https://localhost:${address.port}/_control/lease`,
+          publicUrl: `https://localhost:${address.port}/`,
+          controlToken: "synthetic-control-secret",
+          controlCaFile: caFile,
+          expectedSandboxCreatedAt: sandboxCreatedAt,
+        },
+      );
+
+      await expect(provider.open()).resolves.toMatchObject({
+        provider: "same-site-gateway",
+        previewUrl: `https://localhost:${address.port}/`,
+      });
+      expect(JSON.parse(body)).toEqual({
+        action: "open",
+        sandboxCreatedAt,
+        previewUrl: lease.previewUrl,
+        expiresAt: lease.expiresAt,
+        port: 8080,
+      });
+      expect(authorization).toBe("Bearer synthetic-control-secret");
+      expect(host).toBe(`localhost:${address.port}`);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
   it("adapts the pinned OpenLabs provider for open and refresh without exposing the lease", async () => {
     const sandboxCreatedAt = "2026-12-14T18:35:59.828644+00:00";
     const calls: Array<{ url: string; init?: RequestInit }> = [];
@@ -147,7 +310,10 @@ describe("same-site gateway provider", () => {
         .fn<typeof fetch>()
         .mockResolvedValue(new Response(null, { status: 503 })),
     );
-    await expect(provider.open()).rejects.toThrow("gateway_unavailable");
+    await expect(provider.open()).rejects.toMatchObject({
+      stage: "gateway_lease",
+      message: "gateway_unavailable",
+    });
   });
 
   it("rejects missing secrets and non-HTTPS gateway origins during setup", () => {
@@ -168,6 +334,23 @@ describe("same-site gateway provider", () => {
         controlUrl: "https://attacker.example.test/_control/lease",
         publicUrl: "https://editor.example.test/",
         controlToken: "secret",
+        expectedSandboxCreatedAt: "fixed-id",
+      }),
+    ).toThrow("gateway_unavailable");
+    expect(() =>
+      createGatewaySessionProvider(upstream, {
+        controlUrl: "https://localhost/_control/lease",
+        publicUrl: "https://localhost/",
+        controlToken: "synthetic-control-secret",
+        expectedSandboxCreatedAt: "fixed-id",
+      }),
+    ).toThrow("gateway_unavailable");
+    expect(() =>
+      createGatewaySessionProvider(upstream, {
+        controlUrl: "https://editor.example.test/_control/lease",
+        publicUrl: "https://editor.example.test/",
+        controlToken: "synthetic-control-secret",
+        controlCaFile: "/tmp/fixture-ca.pem",
         expectedSandboxCreatedAt: "fixed-id",
       }),
     ).toThrow("gateway_unavailable");

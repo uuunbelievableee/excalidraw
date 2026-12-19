@@ -40,6 +40,34 @@ const openLabsEnvironment = {
 };
 
 describe("OpenLabs session provider (offline)", () => {
+  it("labels Provider and preview-signing failures without preserving details", async () => {
+    const providerFailure = createOpenLabsSessionProvider(
+      createClient({
+        getSandbox: vi.fn().mockRejectedValue(new Error("TOKEN_SENTINEL")),
+      }),
+      sandboxCreatedAt,
+      true,
+    );
+    await expect(providerFailure.open()).rejects.toMatchObject({
+      stage: "provider",
+      message: "openlabs_unavailable",
+    });
+
+    const previewFailure = createOpenLabsSessionProvider(
+      createClient({
+        createCodeServerPreview: vi
+          .fn()
+          .mockRejectedValue(new Error("signed preview URL sentinel")),
+      }),
+      sandboxCreatedAt,
+      true,
+    );
+    await expect(previewFailure.open()).rejects.toMatchObject({
+      stage: "preview_signing",
+      message: "openlabs_unavailable",
+    });
+  });
+
   it("keeps Mock as the default even when an unrelated token exists", async () => {
     const fetchImpl = vi.fn();
     const provider = getVscodeSessionProvider(

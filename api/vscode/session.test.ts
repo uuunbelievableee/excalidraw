@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   handleVscodeSessionRequest,
+  VscodeSessionFailure,
   type VscodeSessionProvider,
 } from "./session-service.js";
 
@@ -141,5 +142,49 @@ describe("mock VS Code session API", () => {
       body: { error: "session_unavailable" },
     });
     expect(JSON.stringify(result)).not.toContain("TOKEN_SENTINEL");
+  });
+
+  it("reports only the allowlisted failure stage and action", async () => {
+    const provider: VscodeSessionProvider = {
+      open: vi
+        .fn()
+        .mockRejectedValue(new VscodeSessionFailure("preview_signing")),
+      refresh: vi.fn(),
+    };
+    const report = vi.fn();
+
+    const result = await handleVscodeSessionRequest(
+      "POST",
+      { action: "open" },
+      provider,
+      report,
+    );
+
+    expect(result).toEqual({
+      statusCode: 503,
+      body: { error: "session_unavailable" },
+    });
+    expect(report).toHaveBeenCalledOnce();
+    expect(report).toHaveBeenCalledWith({
+      stage: "preview_signing",
+      action: "open",
+    });
+    expect(JSON.stringify(report.mock.calls)).not.toContain("TOKEN");
+  });
+
+  it("does not let a diagnostic callback change the API response", async () => {
+    const provider: VscodeSessionProvider = {
+      open: vi.fn().mockRejectedValue(new Error("provider failure")),
+      refresh: vi.fn(),
+    };
+
+    await expect(
+      handleVscodeSessionRequest("POST", { action: "open" }, provider, () => {
+        throw new Error("logger failure");
+      }),
+    ).resolves.toEqual({
+      statusCode: 503,
+      body: { error: "session_unavailable" },
+    });
   });
 });
