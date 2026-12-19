@@ -10,20 +10,24 @@ issues at most one STOP, and confirms with GET. No command creates a sandbox.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import getpass
 import hashlib
+import ipaddress
 import json
 import os
 import re
-import select
 import signal
 import shutil
 import shlex
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from openlabs_runtime import EXPECTED, OpenLabs
 
@@ -81,6 +85,20 @@ def _snapshot(client: Any) -> dict[str, Any]:
     }
 
 
+def _get_evidence(snapshot: dict[str, Any]) -> dict[str, Any]:
+    allowed_states = {"stopped", "started", "starting", "stopping", "creating", "error"}
+    state = snapshot.get("state")
+    evidence: dict[str, Any] = {
+        "observedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "identityMatchesPinned": snapshot.get("createdAt") == EXPECTED,
+        "state": state if state in allowed_states else "other",
+    }
+    for key in ("usedSeconds", "limitSeconds", "remainingSeconds"):
+        value = snapshot.get(key)
+        evidence[key] = value if isinstance(value, int) and value >= 0 else None
+    return evidence
+
+
 def start_existing(client: Any, timeout: int = 60) -> dict[str, Any]:
     """Resume only the pinned, existing sandbox with one write maximum."""
     current = _snapshot(client)
@@ -104,20 +122,48 @@ def start_existing(client: Any, timeout: int = 60) -> dict[str, Any]:
     raise RuntimeError("resume_not_confirmed")
 
 
-def issue_preview(client: Any) -> str:
-    """Sign port 8080 preview; return expiry only, never expose the capability."""
+def issue_preview(client: Any) -> tuple[str, str]:
+    """Sign port 8080 and return only its validated host and expiry."""
     if _snapshot(client)["state"] != "started":
         raise RuntimeError("preview_requires_started_pinned_sandbox")
     result = client._call("POST", "/sandbox/preview", {"port": 8080})
     url, expiry = result.get("url"), result.get("expiresAt")
-    if (
-        not isinstance(url, str)
-        or not url.startswith("https://")
-        or not isinstance(expiry, str)
-        or not re.fullmatch(r"\d{4}-\d\d-\d\dT[^\s]+", expiry)
-    ):
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname
+        parsed_port = parsed.port
+        expires_at = datetime.fromisoformat(expiry.replace("Z", "+00:00"))
+        try:
+            ipaddress.ip_address(host or "")
+            is_ip_address = True
+        except ValueError:
+            is_ip_address = False
+        if expires_at.tzinfo is None:
+            raise ValueError("preview_expiry_timezone_missing")
+        now = datetime.now(timezone.utc)
+        if (
+            not isinstance(url, str)
+            or len(url) > 8192
+            or parsed.scheme != "https"
+            or not host
+            or parsed.username
+            or parsed.password
+            or parsed_port not in (None, 443)
+            or parsed.fragment
+            or host.endswith(".")
+            or not re.fullmatch(
+                r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",
+                host.lower(),
+            )
+            or host.lower() == "localhost"
+            or host.lower().endswith((".localhost", ".local", ".test", ".invalid", ".example"))
+            or is_ip_address
+            or expires_at <= now
+        ):
+            raise ValueError("preview_response_invalid")
+    except (AttributeError, TypeError, ValueError, OverflowError):
         raise RuntimeError("preview_response_invalid")
-    return expiry
+    return host.lower(), expires_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def copy_existing_code_server_password(client: Any) -> None:
@@ -177,7 +223,12 @@ def _watchdog_loop(
     stop_deadline = launch_time + stop_after
     hard_deadline = launch_time + budget_seconds
     observed_started = False
-    status: dict[str, Any] = {"phase": "watching", "identity": EXPECTED}
+    status: dict[str, Any] = {
+        "phase": "watching",
+        "identity": EXPECTED,
+        "observedStarted": False,
+        "stopAttempted": False,
+    }
     _write_state(state_dir, status)
 
     while True:
@@ -189,6 +240,7 @@ def _watchdog_loop(
             return "identity_mismatch"
         except Exception:
             status["phase"] = "status_unavailable"
+            status["lastGetError"] = "status_unavailable"
             _write_state(state_dir, status)
             if time.monotonic() >= hard_deadline:
                 status["phase"] = "budget_expired_unconfirmed"
@@ -197,6 +249,8 @@ def _watchdog_loop(
             time.sleep(POLL_SECONDS)
             continue
 
+        status["lastGet"] = _get_evidence(current)
+        status.pop("lastGetError", None)
         if current.get("createdAt") != EXPECTED:
             status.update({"phase": "identity_mismatch", "state": current.get("state")})
             _write_state(state_dir, status)
@@ -230,6 +284,7 @@ def _watchdog_loop(
         if not observed_started:
             observed_started = True
             status["phase"] = "budget_armed"
+            status["observedStarted"] = True
             _write_state(state_dir, status)
         if time.monotonic() >= hard_deadline:
             status["phase"] = "budget_expired_unconfirmed"
@@ -247,6 +302,7 @@ def _watchdog_loop(
                 return "stop_already_claimed"
 
             status["phase"] = "stop_sent"
+            status["stopAttempted"] = True
             _write_state(state_dir, status)
             if simulation:
                 path = state_dir / "simulation.json"
@@ -275,9 +331,12 @@ def _watchdog_loop(
                     confirmed = _read_sim_state(state_dir) if simulation else _snapshot(client)
                 except Exception:
                     status["phase"] = "stop_confirmation_pending"
+                    status["lastGetError"] = "status_unavailable"
                     _write_state(state_dir, status)
                     time.sleep(POLL_SECONDS)
                     continue
+                status["lastGet"] = _get_evidence(confirmed)
+                status.pop("lastGetError", None)
                 if confirmed.get("createdAt") != EXPECTED:
                     status["phase"] = "identity_mismatch_during_confirmation"
                     _write_state(state_dir, status)
@@ -310,15 +369,70 @@ def _watchdog_worker(
     state_path = Path(state_dir)
     token = ""
     client = None
+    result: str | None = None
+    service_outcome: dict[str, bool] | None = None
     try:
         if not simulation:
             token = sys.stdin.readline().rstrip("\r\n")
             if not token.startswith("plk_") or len(token) > 512 or "\n" in token or "\r" in token:
                 return 2
             client = OpenLabs(token)
-        result = _watchdog_loop(client, state_path, budget_seconds, reserve_seconds, simulation)
-        if result in {"stop_confirmed", "budget_expired_no_start"}:
-            _stop_owned_vite(state_path)
+        result = _watchdog_loop(
+            client, state_path, budget_seconds, reserve_seconds, simulation
+        )
+        service_outcome = _stop_owned_services(state_path)
+        if not all(service_outcome.values()):
+            try:
+                status = json.loads(
+                    (state_path / "state.json").read_text(encoding="utf-8")
+                )
+            except (OSError, json.JSONDecodeError):
+                status = {"identity": EXPECTED}
+            status["sandboxStopPhase"] = result
+            status["phase"] = "local_services_stop_unconfirmed"
+            _write_state(state_path, status)
+            try:
+                _persist_experiment_result(
+                    state_path,
+                    "local_services_stop_unconfirmed",
+                    service_outcome,
+                    budget_seconds,
+                    reserve_seconds,
+                    simulation=simulation,
+                )
+            except Exception:
+                pass
+            return 6
+        if not simulation and result in {"stop_confirmed", "budget_expired_no_start"}:
+            archive = _archive_diagnostics(state_path)
+            if archive:
+                try:
+                    status = json.loads(
+                        (state_path / "state.json").read_text(encoding="utf-8")
+                    )
+                except (OSError, json.JSONDecodeError):
+                    status = {"phase": result, "identity": EXPECTED}
+                status["diagnosticsArchive"] = str(archive)
+                _write_state(state_path, status)
+        try:
+            result_archive = _persist_experiment_result(
+                state_path,
+                result,
+                service_outcome,
+                budget_seconds,
+                reserve_seconds,
+                simulation=simulation,
+            )
+        except Exception:
+            status["phase"] = "result_persist_unconfirmed"
+            _write_state(state_path, status)
+            return 7
+        try:
+            status = json.loads((state_path / "state.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            status = {"phase": result, "identity": EXPECTED}
+        status["experimentResultArchive"] = str(result_archive)
+        _write_state(state_path, status)
         if not simulation and result in {"stop_confirmed", "budget_expired_no_start"}:
             shutil.rmtree(state_path, ignore_errors=True)
         if result == "stop_confirmed":
@@ -329,9 +443,29 @@ def _watchdog_worker(
             return 3
         return 4
     except Exception:
-        _write_state(state_path, {"phase": "watchdog_failed", "identity": EXPECTED})
+        try:
+            status = json.loads((state_path / "state.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            status = {"identity": EXPECTED}
+        status["phase"] = "watchdog_failed"
+        _write_state(state_path, status)
+        if service_outcome is None:
+            service_outcome = _stop_owned_services(state_path)
+        try:
+            _persist_experiment_result(
+                state_path,
+                "watchdog_failed",
+                service_outcome,
+                budget_seconds,
+                reserve_seconds,
+                simulation=simulation,
+            )
+        except Exception:
+            pass
         return 1
     finally:
+        if service_outcome is None:
+            _stop_owned_services(state_path)
         token = ""
         if client is not None:
             client.token = ""
@@ -404,9 +538,13 @@ def start_watchdog(
     return process
 
 
-def _stop_owned_vite(state_dir: Path) -> bool:
-    """Stop only the exact detached Vite process recorded by this controller."""
-    metadata = state_dir / "vite-process.json"
+def _stop_owned_process(
+    state_dir: Path,
+    metadata_name: str,
+    expected_command: str,
+) -> bool:
+    """Stop only a recorded process whose PID, command, cwd, and group match."""
+    metadata = state_dir / metadata_name
     if not metadata.exists():
         return False
     try:
@@ -422,6 +560,8 @@ def _stop_owned_vite(state_dir: Path) -> bool:
             timeout=2,
             check=False,
         ).stdout.strip()
+        if not command:
+            return True
         cwd_result = subprocess.run(
             ["/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
             capture_output=True,
@@ -430,14 +570,154 @@ def _stop_owned_vite(state_dir: Path) -> bool:
             check=False,
         ).stdout.splitlines()
         actual_cwd = next((line[1:] for line in cwd_result if line.startswith("n")), None)
-        if "vite" not in command.lower() or actual_cwd != expected_cwd:
+        if expected_command.lower() not in command.lower() or actual_cwd != expected_cwd:
             return False
         if os.getpgid(pid) != pid:
             return False
         os.killpg(pid, signal.SIGTERM)
-        return True
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            time.sleep(0.1)
+        return False
     except (OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError):
         return False
+
+
+def _stop_owned_vite(state_dir: Path) -> bool:
+    return _stop_owned_process(state_dir, "vite-process.json", "vite")
+
+
+def _stop_owned_gateway(state_dir: Path) -> bool:
+    return _stop_owned_process(state_dir, "gateway-process.json", "server.mjs")
+
+
+def _stop_owned_services(state_dir: Path) -> dict[str, bool]:
+    outcomes = {
+        "vite": _stop_owned_vite(state_dir)
+        if (state_dir / "vite-process.json").exists()
+        else True,
+        "gateway": _stop_owned_gateway(state_dir)
+        if (state_dir / "gateway-process.json").exists()
+        else True,
+    }
+    try:
+        current = json.loads((state_dir / "state.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        current = {"identity": EXPECTED}
+    current["localServicesStopped"] = outcomes
+    _write_state(state_dir, current)
+    return outcomes
+
+
+def _archive_diagnostics(state_dir: Path) -> Path | None:
+    source = state_dir / "diagnostic.jsonl"
+    if not source.is_file() or source.stat().st_size == 0:
+        return None
+    archive_dir = Path("/private/tmp/ai-builder-openlabs-diagnostics")
+    archive_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(archive_dir, 0o700)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    target = archive_dir / f"session-failures-{stamp}.jsonl"
+    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "wb") as output, source.open("rb") as input_file:
+        shutil.copyfileobj(input_file, output)
+    return target
+
+
+def _write_controller_result(
+    state_dir: Path,
+    stage: str,
+    *,
+    sandbox: dict[str, Any] | None = None,
+    preview_validated: bool | None = None,
+    expires_at: str | None = None,
+    services_ready: bool | None = None,
+    failure_stage: str | None = None,
+) -> None:
+    path = state_dir / "controller-result.json"
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        record = {"identity": EXPECTED}
+    record["stage"] = stage
+    if sandbox is not None:
+        record["sandbox"] = _get_evidence(sandbox)
+    if preview_validated is not None:
+        record["previewValidated"] = preview_validated
+    if expires_at is not None:
+        record["previewExpiresAt"] = expires_at
+    if services_ready is not None:
+        record["servicesReady"] = services_ready
+    if failure_stage is not None:
+        record["failureStage"] = failure_stage
+    _write_private_json(path, record)
+
+
+def _write_private_json(path: Path, payload: dict[str, Any]) -> None:
+    fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}-", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as temporary:
+            json.dump(payload, temporary, separators=(",", ":"), ensure_ascii=False)
+            temporary.write("\n")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_name, path)
+        os.chmod(path, 0o600)
+    finally:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+
+
+def _persist_experiment_result(
+    state_dir: Path,
+    watchdog_result: str,
+    service_outcome: dict[str, bool],
+    budget_seconds: int,
+    reserve_seconds: int,
+    *,
+    simulation: bool = False,
+) -> Path:
+    try:
+        state = json.loads((state_dir / "state.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        state = {"identity": EXPECTED, "phase": "state_unavailable"}
+    try:
+        controller = json.loads(
+            (state_dir / "controller-result.json").read_text(encoding="utf-8")
+        )
+    except (OSError, json.JSONDecodeError):
+        controller = {"stage": "not_recorded"}
+    result = {
+        "recordedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "sandboxCreatedAt": EXPECTED,
+        "budgetSeconds": budget_seconds,
+        "reserveSeconds": reserve_seconds,
+        "watchdogResult": watchdog_result,
+        "stopAttempted": bool(state.get("stopAttempted")),
+        "observedStarted": bool(state.get("observedStarted")),
+        "finalGet": state.get("lastGet") or controller.get("sandbox"),
+        "finalGetError": state.get("lastGetError"),
+        "controller": controller,
+        "localServicesStopped": service_outcome,
+    }
+    archive_dir = (
+        state_dir.parent / "experiment-results"
+        if simulation
+        else Path("/private/tmp/ai-builder-openlabs-diagnostics")
+    )
+    archive_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(archive_dir, 0o700)
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    target = archive_dir / f"experiment-result-{timestamp}.json"
+    _write_private_json(target, result)
+    return target
 
 
 def _wait_watchdog_ready(process: subprocess.Popen, state_dir: Path, timeout: float = 15) -> None:
@@ -465,6 +745,15 @@ def _runtime_dir_path() -> Path:
     return Path("/private/tmp") / f"{RUNTIME_PREFIX}{identity_hash}"
 
 
+def _request_watchdog_stop(state_dir: Path) -> None:
+    request = state_dir / "stop.request"
+    try:
+        fd = os.open(request, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+    except FileExistsError:
+        pass
+
+
 def _new_runtime_dir() -> Path:
     path = _runtime_dir_path()
     path.mkdir(mode=0o700, parents=False, exist_ok=False)
@@ -485,7 +774,56 @@ def _load_env_file(path: str) -> dict[str, str]:
     return values
 
 
-def launch_local_vite(token: str, env_file: str) -> subprocess.Popen:
+def _store_validated_preview_host(env_file: str, hostname: str) -> None:
+    """Persist only the hostname from an already validated official response."""
+    config_path = Path(env_file)
+    if config_path.is_symlink() or not config_path.is_file():
+        raise RuntimeError("local_config_file_invalid")
+    if stat.S_IMODE(config_path.stat().st_mode) & 0o077:
+        raise RuntimeError("local_config_file_permissions_too_open")
+    if (
+        not hostname
+        or hostname != hostname.lower()
+        or hostname.endswith(".")
+        or not re.fullmatch(
+            r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",
+            hostname,
+        )
+    ):
+        raise RuntimeError("preview_host_invalid")
+    lines = config_path.read_text(encoding="utf-8").splitlines()
+    positions = [
+        index
+        for index, line in enumerate(lines)
+        if line.partition("=")[0] == "OPENLABS_PREVIEW_HOSTS"
+    ]
+    if len(positions) != 1:
+        raise RuntimeError("preview_host_config_entry_invalid")
+    lines[positions[0]] = f"OPENLABS_PREVIEW_HOSTS={hostname}"
+    contents = "\n".join(lines) + "\n"
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=".openlabs-preview-host-", dir=config_path.parent
+    )
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as temporary:
+            temporary.write(contents)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_name, config_path)
+        os.chmod(config_path, 0o600)
+    finally:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+
+
+def launch_local_vite(
+    token: str,
+    env_file: str,
+    diagnostic_file: str | None = None,
+) -> subprocess.Popen:
     file_env = _load_env_file(env_file)
     if "OPENLABS_TOKEN" in file_env:
         raise RuntimeError("env_file_must_not_contain_openlabs_token")
@@ -506,7 +844,18 @@ def launch_local_vite(token: str, env_file: str) -> subprocess.Popen:
             "SSL_CERT_DIR",
         }
     }
-    env.update(file_env)
+    vite_keys = {
+        "VITE_APP_PORT",
+        "VSCODE_SESSION_ORIGIN",
+        "VSCODE_SESSION_ACCESS_KEY",
+        "VSCODE_GATEWAY_PUBLIC_URL",
+        "VSCODE_GATEWAY_CONTROL_URL",
+        "VSCODE_GATEWAY_CONTROL_TOKEN",
+        "LOCAL_VSCODE_HTTPS_ENABLED",
+        "LOCAL_VSCODE_TLS_CERT_FILE",
+        "LOCAL_VSCODE_TLS_KEY_FILE",
+    }
+    env.update({key: value for key, value in file_env.items() if key in vite_keys})
     env.update(
         {
             "OPENLABS_TOKEN": token,
@@ -517,144 +866,430 @@ def launch_local_vite(token: str, env_file: str) -> subprocess.Popen:
             "OPENLABS_CODE_SERVER_AUTH_MODE": "password",
             "VSCODE_SESSION_PROVIDER": "openlabs-gateway",
             "LOCAL_VSCODE_GATEWAY_ENABLED": "true",
-            "VSCODE_SESSION_ORIGIN": "https://127.0.0.1:3000",
-            "VSCODE_GATEWAY_PUBLIC_URL": "https://127.0.0.1:3001/",
-            "VSCODE_GATEWAY_CONTROL_URL": "https://127.0.0.1:3001/_control/lease",
+            "VSCODE_SESSION_ORIGIN": file_env.get("VSCODE_SESSION_ORIGIN", ""),
+            "VSCODE_GATEWAY_PUBLIC_URL": file_env.get(
+                "VSCODE_GATEWAY_PUBLIC_URL", ""
+            ),
+            "VSCODE_GATEWAY_CONTROL_URL": file_env.get(
+                "VSCODE_GATEWAY_CONTROL_URL", ""
+            ),
         }
     )
+    if diagnostic_file:
+        env["VSCODE_SESSION_DIAGNOSTIC_FILE"] = diagnostic_file
     cert = env.get("LOCAL_VSCODE_TLS_CERT_FILE")
     if cert:
         env["NODE_EXTRA_CA_CERTS"] = cert
-    app_cwd = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "excalidraw-app")
-    vite_bin = os.path.join(app_cwd, "node_modules", ".bin", "vite")
+    repo_root = Path(__file__).resolve().parent.parent
+    app_cwd = repo_root / "excalidraw-app"
+    vite_bin = repo_root / "node_modules" / ".bin" / "vite"
     process = subprocess.Popen(
-        [vite_bin, "--host", "127.0.0.1"],
+        [str(vite_bin), "--host", "127.0.0.1"],
         cwd=app_cwd,
         env=env,
         stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
     return process
 
 
-def validate_local_vite(env_file: str) -> None:
+def validate_local_services(env_file: str) -> None:
+    config_path = Path(env_file)
+    if config_path.is_symlink() or not config_path.is_file():
+        raise RuntimeError("local_config_file_invalid")
+    if stat.S_IMODE(config_path.stat().st_mode) & 0o077:
+        raise RuntimeError("local_config_file_permissions_too_open")
     values = _load_env_file(env_file)
     if "OPENLABS_TOKEN" in values:
         raise RuntimeError("env_file_must_not_contain_openlabs_token")
-    app_cwd = Path(__file__).resolve().parent.parent / "excalidraw-app"
-    vite_bin = app_cwd / "node_modules" / ".bin" / "vite"
+    required_values = (
+        "VSCODE_SESSION_ORIGIN",
+        "VSCODE_SESSION_ACCESS_KEY",
+        "VSCODE_GATEWAY_PUBLIC_URL",
+        "VSCODE_GATEWAY_CONTROL_URL",
+        "VSCODE_GATEWAY_CONTROL_TOKEN",
+        "GATEWAY_PUBLIC_HOST",
+        "GATEWAY_BOARD_ORIGIN",
+        "VSCODE_GATEWAY_ACCESS_PASSWORD",
+        "TLS_KEY_FILE",
+        "TLS_CERT_FILE",
+        "LOCAL_VSCODE_TLS_KEY_FILE",
+        "LOCAL_VSCODE_TLS_CERT_FILE",
+    )
+    if any(not values.get(key) for key in required_values):
+        raise RuntimeError("local_gateway_configuration_incomplete")
+    preview_hosts = [
+        host.strip().lower()
+        for host in values.get("OPENLABS_PREVIEW_HOSTS", "").split(",")
+        if host.strip()
+    ]
+    host_pattern = re.compile(
+        r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    )
+    if any(not host_pattern.fullmatch(host) for host in preview_hosts):
+        raise RuntimeError("preview_host_config_invalid")
+    if values["VSCODE_GATEWAY_CONTROL_TOKEN"] == values["VSCODE_GATEWAY_ACCESS_PASSWORD"]:
+        raise RuntimeError("gateway_secrets_must_be_distinct")
+    board = urlsplit(values["GATEWAY_BOARD_ORIGIN"])
+    session = urlsplit(values["VSCODE_SESSION_ORIGIN"])
+    public = urlsplit(values["VSCODE_GATEWAY_PUBLIC_URL"])
+    control = urlsplit(values["VSCODE_GATEWAY_CONTROL_URL"])
+    configured_host = urlsplit("https://" + values["GATEWAY_PUBLIC_HOST"])
+    gateway_port = int(values.get("GATEWAY_PORT", "8443"))
+    if (
+        board.scheme != "https"
+        or board.path not in {"", "/"}
+        or board.username
+        or board.password
+        or board.query
+        or board.fragment
+        or board.netloc != session.netloc
+        or session.scheme != "https"
+        or session.path not in {"", "/"}
+        or session.username
+        or session.password
+        or session.query
+        or session.fragment
+        or public.scheme != "https"
+        or public.path not in {"", "/"}
+        or public.username
+        or public.password
+        or public.query
+        or public.fragment
+        or public.netloc.lower() != values["GATEWAY_PUBLIC_HOST"].lower()
+        or configured_host.port not in {None, gateway_port}
+        or configured_host.path
+        or configured_host.query
+        or configured_host.fragment
+        or values.get("LOCAL_VSCODE_HTTPS_ENABLED") != "true"
+        or control.scheme != "https"
+        or control.netloc.lower() != public.netloc.lower()
+        or control.username
+        or control.password
+        or control.path != "/_control/lease"
+        or control.query
+        or control.fragment
+    ):
+        raise RuntimeError("local_origin_configuration_mismatch")
+    if len(values["VSCODE_GATEWAY_CONTROL_TOKEN"]) < 32:
+        raise RuntimeError("gateway_control_token_too_short")
+    if len(values["VSCODE_GATEWAY_ACCESS_PASSWORD"]) < 16:
+        raise RuntimeError("gateway_access_password_too_short")
+    if not re.fullmatch(r"[0-9a-f]{64}", values["VSCODE_SESSION_ACCESS_KEY"]):
+        raise RuntimeError("session_access_key_invalid")
+    if values.get("GATEWAY_BIND_HOST", "127.0.0.1") not in {
+        "127.0.0.1",
+        "::1",
+        "localhost",
+    }:
+        raise RuntimeError("gateway_bind_host_must_be_loopback")
+    for key in (
+        "TLS_KEY_FILE",
+        "TLS_CERT_FILE",
+        "LOCAL_VSCODE_TLS_KEY_FILE",
+        "LOCAL_VSCODE_TLS_CERT_FILE",
+    ):
+        if not Path(values[key]).is_file():
+            raise RuntimeError("local_tls_file_missing")
+    for key in ("TLS_KEY_FILE", "LOCAL_VSCODE_TLS_KEY_FILE"):
+        if stat.S_IMODE(Path(values[key]).stat().st_mode) & 0o077:
+            raise RuntimeError("local_tls_key_permissions_too_open")
+    repo_root = Path(__file__).resolve().parent.parent
+    app_cwd = repo_root / "excalidraw-app"
+    vite_bin = repo_root / "node_modules" / ".bin" / "vite"
     if not vite_bin.is_file() or not os.access(vite_bin, os.X_OK):
         raise RuntimeError("local_vite_binary_missing")
+    gateway_script = repo_root / "services" / "same-site-gateway" / "server.mjs"
+    if not gateway_script.is_file():
+        raise RuntimeError("local_gateway_script_missing")
+    if not shutil.which("curl"):
+        raise RuntimeError("curl_missing_for_local_tls_health_check")
+
+
+def _wait_for_https(
+    process: subprocess.Popen,
+    url: str,
+    certificate: str,
+    timeout: float,
+) -> None:
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise RuntimeError("local_https_health_target_invalid")
+    port = parsed.port or 443
+    host = parsed.hostname
+    health_url = url
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError("local_service_exited_before_ready")
+        result = subprocess.run(
+            [
+                "curl",
+                "--silent",
+                "--show-error",
+                "--fail",
+                "--max-time",
+                "2",
+                "--output",
+                os.devnull,
+                "--cacert",
+                certificate,
+                "--resolve",
+                f"{host}:{port}:127.0.0.1",
+                health_url,
+            ],
+            capture_output=True,
+            check=False,
+            timeout=3,
+        )
+        if result.returncode == 0:
+            return
+        time.sleep(0.2)
+    raise RuntimeError("local_service_health_check_failed")
+
+
+def launch_local_gateway(env_file: str) -> subprocess.Popen:
+    values = _load_env_file(env_file)
+    if "OPENLABS_TOKEN" in values:
+        raise RuntimeError("env_file_must_not_contain_openlabs_token")
+    if not values.get("OPENLABS_PREVIEW_HOSTS", "").strip():
+        raise RuntimeError("preview_host_not_validated")
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key in {
+            "PATH",
+            "HOME",
+            "TMPDIR",
+            "LANG",
+            "LC_ALL",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+        }
+    }
+    gateway_keys = {
+        "GATEWAY_BIND_HOST",
+        "GATEWAY_PORT",
+        "GATEWAY_PUBLIC_HOST",
+        "GATEWAY_BOARD_ORIGIN",
+        "OPENLABS_PREVIEW_HOSTS",
+        "OPENLABS_EXPECTED_SANDBOX_CREATED_AT",
+        "VSCODE_GATEWAY_CONTROL_TOKEN",
+        "VSCODE_GATEWAY_ACCESS_PASSWORD",
+        "TLS_KEY_FILE",
+        "TLS_CERT_FILE",
+        "NODE_EXTRA_CA_CERTS",
+    }
+    env.update({key: value for key, value in values.items() if key in gateway_keys})
+    env["OPENLABS_EXPECTED_SANDBOX_CREATED_AT"] = EXPECTED
+    cert = env.get("TLS_CERT_FILE")
+    if cert:
+        env["NODE_EXTRA_CA_CERTS"] = cert
+    root = Path(__file__).resolve().parent.parent
+    script = root / "services" / "same-site-gateway" / "server.mjs"
+    process = subprocess.Popen(
+        ["node", str(script)],
+        cwd=root,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    return process
+
+
+def record_owned_process(state_dir: Path, process: subprocess.Popen, filename: str, cwd: Path) -> None:
+    (state_dir / filename).write_text(
+        json.dumps({"pid": process.pid, "cwd": str(cwd.resolve())}),
+        encoding="utf-8",
+    )
+    os.chmod(state_dir / filename, 0o600)
+
+
+def _start_local_services(
+    token: str, env_file: str, state_dir: Path
+) -> None:
+    values = _load_env_file(env_file)
+    if not values.get("OPENLABS_PREVIEW_HOSTS", "").strip():
+        raise RuntimeError("preview_host_not_validated")
+    gateway_process = launch_local_gateway(env_file)
+    record_owned_process(
+        state_dir,
+        gateway_process,
+        "gateway-process.json",
+        Path(__file__).resolve().parent.parent,
+    )
+    public = urlsplit("https://" + values["GATEWAY_PUBLIC_HOST"])
+    gateway_port = public.port or 8443
+    gateway_health = f"https://{public.hostname}:{gateway_port}/healthz"
+    _wait_for_https(
+        gateway_process,
+        gateway_health,
+        values["TLS_CERT_FILE"],
+        timeout=10,
+    )
+    diagnostic_file = state_dir / "diagnostic.jsonl"
+    diagnostic_fd = os.open(
+        diagnostic_file,
+        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+        0o600,
+    )
+    os.close(diagnostic_fd)
+    vite_process = launch_local_vite(token, env_file, str(diagnostic_file))
+    record_owned_process(
+        state_dir,
+        vite_process,
+        "vite-process.json",
+        Path(__file__).resolve().parent.parent / "excalidraw-app",
+    )
+    _wait_for_https(
+        vite_process,
+        values["VSCODE_SESSION_ORIGIN"],
+        values["LOCAL_VSCODE_TLS_CERT_FILE"],
+        timeout=30,
+    )
+
+
+def _run_automatic_setup(
+    client: Any,
+    token: str,
+    env_file: str,
+    state_dir: Path,
+) -> tuple[str, str]:
+    _write_controller_result(state_dir, "sandbox_start")
+    try:
+        started = start_existing(client)
+    except Exception:
+        _write_controller_result(
+            state_dir, "failed", failure_stage="sandbox_start"
+        )
+        raise RuntimeError("sandbox_start_failed")
+    _write_controller_result(state_dir, "sandbox_started", sandbox=started)
+
+    _write_controller_result(state_dir, "preview_validation")
+    try:
+        hostname, expires_at = issue_preview(client)
+    except Exception:
+        _write_controller_result(
+            state_dir, "failed", failure_stage="preview_validation"
+        )
+        raise RuntimeError("preview_validation_failed")
+    try:
+        _store_validated_preview_host(env_file, hostname)
+    except Exception:
+        _write_controller_result(
+            state_dir, "failed", failure_stage="preview_host_persist"
+        )
+        raise RuntimeError("preview_host_persist_failed")
+    _write_controller_result(
+        state_dir,
+        "preview_validated",
+        preview_validated=True,
+        expires_at=expires_at,
+    )
+
+    try:
+        _start_local_services(token, env_file, state_dir)
+    except Exception:
+        _write_controller_result(
+            state_dir, "failed", failure_stage="local_services"
+        )
+        raise RuntimeError("local_services_failed")
+    _write_controller_result(
+        state_dir,
+        "services_ready",
+        preview_validated=True,
+        expires_at=expires_at,
+        services_ready=True,
+    )
+    return hostname, expires_at
 
 
 def _control_loop(token: str, env_file: str | None, state_dir: Path, budget_seconds: int, reserve_seconds: int) -> int:
     client = OpenLabs(token)
-    if env_file:
-        validate_local_vite(env_file)
-    initial = _snapshot(client)
+    if not env_file:
+        raise RuntimeError("local_gateway_configuration_incomplete")
+    validate_local_services(env_file)
+    try:
+        initial = _snapshot(client)
+    except Exception:
+        _write_controller_result(
+            state_dir, "failed", failure_stage="initial_identity_status"
+        )
+        raise RuntimeError("initial_identity_status_failed")
+    _write_controller_result(state_dir, "preflight_checked", sandbox=initial)
     print(json.dumps(initial, ensure_ascii=False))
     if initial["state"] not in {"stopped", "started"}:
+        _write_controller_result(
+            state_dir, "failed", failure_stage="sandbox_state"
+        )
         raise RuntimeError("unexpected_sandbox_state")
     if not isinstance(initial["remainingSeconds"], int) or initial["remainingSeconds"] < budget_seconds:
+        _write_controller_result(
+            state_dir, "failed", failure_stage="remaining_quota"
+        )
         raise RuntimeError("remaining_quota_below_requested_budget")
 
     watchdog = start_watchdog(token, state_dir, budget_seconds, reserve_seconds)
     try:
         _wait_watchdog_ready(watchdog, state_dir)
     except Exception:
-        watchdog.terminate()
-        watchdog.wait(timeout=3)
+        _request_watchdog_stop(state_dir)
+        while watchdog.poll() is None:
+            time.sleep(1)
         raise
-    vite_process = launch_local_vite(token, env_file) if env_file else None
-    if vite_process:
-        (state_dir / "vite-process.json").write_text(
-            json.dumps({"pid": vite_process.pid, "cwd": os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "excalidraw-app")}),
-            encoding="utf-8",
-        )
-        os.chmod(state_dir / "vite-process.json", 0o600)
     print(f"WATCHDOG_STARTED: pid={watchdog.pid}; runtime metadata only in {state_dir}")
     try:
-        while True:
-            if watchdog.poll() is not None:
-                if watchdog.returncode == 0:
-                    print("WATCHDOG_RESULT: STOP_CONFIRMED by identity-pinned GET.")
-                elif watchdog.returncode == 5:
-                    print("WATCHDOG_RESULT: no sandbox was started; budget expired.")
-                else:
-                    try:
-                        state = json.loads((state_dir / "state.json").read_text(encoding="utf-8"))
-                    except (OSError, json.JSONDecodeError):
-                        state = {"phase": "watchdog_exited_unconfirmed"}
-                    print("WATCHDOG_RESULT: " + str(state.get("phase")))
-                break
-            sys.stdout.write("OpenLabs controller [status/start/preview/password/stop/quit]: ")
-            sys.stdout.flush()
-            ready, _, _ = select.select([sys.stdin], [], [], 1)
-            if not ready:
-                continue
-            command = sys.stdin.readline().strip().lower()
-            if not command:
-                command = "quit"
-            if command == "status":
-                print(json.dumps(_snapshot(client), ensure_ascii=False))
-            elif command == "start":
-                print(json.dumps(start_existing(client), ensure_ascii=False))
-            elif command == "preview":
-                print("PREVIEW_ISSUED: expiresAt=" + issue_preview(client))
-            elif command == "password":
-                copy_existing_code_server_password(client)
-                print("PASSWORD_COPIED: verified; value not displayed.")
-            elif command in {"stop", "quit"}:
-                request = state_dir / "stop.request"
-                try:
-                    fd = os.open(request, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                    os.close(fd)
-                except FileExistsError:
-                    pass
-                break
-            else:
-                print("CONTROLLER_COMMAND_UNKNOWN")
-    except (EOFError, KeyboardInterrupt):
-        request = state_dir / "stop.request"
-        try:
-            fd = os.open(request, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            os.close(fd)
-        except FileExistsError:
-            pass
-    finally:
-        if vite_process and vite_process.poll() is None:
-            try:
-                vite_process.terminate()
-            except ProcessLookupError:
-                pass
-            try:
-                vite_process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                vite_process.kill()
+        hostname, expires_at = _run_automatic_setup(
+            client, token, env_file, state_dir
+        )
+        print(
+            "LOCAL_SERVICES_READY: HTTPS whiteboard and gateway are running; "
+            "validated preview host="
+            + hostname
+            + "; expiresAt="
+            + expires_at
+        )
+    except Exception:
+        _request_watchdog_stop(state_dir)
+        print("AUTOMATIC_SETUP_FAILED: sanitized stage recorded; stop requested.")
 
-    deadline = time.monotonic() + reserve_seconds
-    while time.monotonic() < deadline:
-        if watchdog.poll() is not None:
-            if watchdog.returncode == 0:
-                print("WATCHDOG_RESULT: STOP_CONFIRMED by identity-pinned GET.")
-                shutil.rmtree(state_dir, ignore_errors=True)
-            else:
-                try:
-                    state = json.loads((state_dir / "state.json").read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
-                    state = {"phase": "watchdog_exited_unconfirmed"}
-                print("WATCHDOG_RESULT: " + str(state.get("phase")))
-            break
+    try:
+        while watchdog.poll() is None:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        _request_watchdog_stop(state_dir)
+        while watchdog.poll() is None:
+            time.sleep(1)
+    result_code = watchdog.wait(timeout=5) if watchdog.poll() is None else watchdog.returncode
+    if result_code == 0:
+        print("WATCHDOG_RESULT: STOP_CONFIRMED by identity-pinned GET.")
+    elif result_code == 5:
+        print("WATCHDOG_RESULT: no sandbox was started; GET remained stopped.")
+    else:
         try:
             state = json.loads((state_dir / "state.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            state = {}
-        time.sleep(1)
-    if watchdog.poll() is None:
-        print("WATCHDOG_STILL_RUNNING: sanitized state retained for GET confirmation.")
+            state = {"phase": "watchdog_exited_unconfirmed"}
+        print("WATCHDOG_RESULT: " + str(state.get("phase")))
+    archives = sorted(
+        Path("/private/tmp/ai-builder-openlabs-diagnostics").glob(
+            "experiment-result-*.json"
+        )
+    )
+    if archives:
+        print("EXPERIMENT_RESULT_ARCHIVE: " + str(archives[-1]))
+    if result_code == 0:
+        shutil.rmtree(state_dir, ignore_errors=True)
     client.token = ""
     token = ""
-    return 0
+    return 0 if result_code in (0, 5) else 1
 
 
 def _simulate_launch(state_dir: Path, budget_seconds: int, reserve_seconds: int, scenario: str) -> int:
@@ -719,6 +1354,15 @@ def main() -> int:
             parser.error("--simulate-launch requires --state-dir")
         return _simulate_launch(Path(args.state_dir), args.budget_seconds, args.reserve_seconds, args.scenario)
 
+    if args.env_file:
+        try:
+            validate_local_services(args.env_file)
+        except Exception:
+            print("CONTROLLER_ABORTED: local service preflight failed; no credential requested.", file=sys.stderr)
+            return 2
+    else:
+        print("CONTROLLER_ABORTED: an HTTPS local service config is required; no credential requested.", file=sys.stderr)
+        return 2
     state_dir = _runtime_dir_path()
     if state_dir.exists():
         print("CONTROLLER_ABORTED: prior watchdog state exists; reconcile by GET before another run.", file=sys.stderr)
@@ -736,6 +1380,16 @@ def main() -> int:
     finally:
         token = ""
         if not (state_dir / "watchdog.json").exists():
+            try:
+                _persist_experiment_result(
+                    state_dir,
+                    "preflight_aborted",
+                    {"vite": True, "gateway": True},
+                    args.budget_seconds,
+                    args.reserve_seconds,
+                )
+            except Exception:
+                pass
             shutil.rmtree(state_dir, ignore_errors=True)
 
 

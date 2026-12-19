@@ -8,33 +8,13 @@ python3 scripts/openlabs_experiment_controller.py \
   --env-file /private/tmp/<private-local-config>
 ```
 
-The controller accepts the Lab Token once with hidden `getpass` input. The
-watchdog is a separate process and session; it receives the token over an
-anonymous pipe, not in arguments, environment, files, browser storage, or
-logs. The optional Vite child receives it only in its server-side process
-environment so the existing OpenLabs Provider can issue/renew previews. The
-client bundle receives only the same-site gateway URL.
+The controller accepts the Lab Token once with hidden `getpass` input, then runs the complete experiment without interactive `start`, `preview`, or stop commands. It checks the pinned identity and quota, starts the detached watchdog, resumes the existing sandbox once, obtains and validates one official preview, persists only its exact hostname, and starts the HTTPS gateway and Vite board. The watchdog owns the single bounded STOP and GET confirmation; its timer reserves the final five minutes for shutdown. The watchdog is a separate process and session; it receives the token over an anonymous pipe, not in arguments, environment, files, browser storage, or logs. The protected mode-0600 env file must not contain `OPENLABS_TOKEN`. The Vite server gets the Lab Token and gateway control secret only in its server-side process environment; the gateway gets its own login and control secrets, but never the Lab Token. The browser bundle gets only the same-site gateway URL. The Vite API writes only allowlisted failure stage/action events to a private `diagnostic.jsonl`; general process output is not persisted.
 
-Before starting the watchdog, the controller checks the exact pinned sandbox
-identity and verifies that reported quota covers the requested budget. New
-sandbox creation is not implemented. `start` first verifies the same identity
-and sends at most one existing-sandbox resume request. `preview` signs only
-port 8080 and prints expiry without printing the capability URL. `password`
-verifies the existing code-server password metadata and copies it without
-display. `stop` and `quit` request the watchdog to stop; only the watchdog
-sends STOP. It claims a mode-0600 one-shot marker before that request, then
-uses GET only until `stopped` is confirmed. It stops by `budget - reserve`
-(600 seconds for a 900-second experiment), leaving the final five minutes for
-confirmation. The countdown starts when the watchdog launches, before any
-resume or browser interaction, so setup time consumes the budget conservatively.
-The watchdog also stops the Vite child only after verifying the
-recorded PID, process command, working directory, and process group.
+The env file must define `VSCODE_SESSION_ORIGIN`, `VSCODE_SESSION_ACCESS_KEY`, `VSCODE_GATEWAY_PUBLIC_URL`, `VSCODE_GATEWAY_CONTROL_URL`, `VSCODE_GATEWAY_CONTROL_TOKEN`, `GATEWAY_PUBLIC_HOST`, `GATEWAY_BOARD_ORIGIN`, `OPENLABS_PREVIEW_HOSTS`, `VSCODE_GATEWAY_ACCESS_PASSWORD`, `TLS_KEY_FILE`, `TLS_CERT_FILE`, `LOCAL_VSCODE_TLS_KEY_FILE`, `LOCAL_VSCODE_TLS_CERT_FILE`, and `LOCAL_VSCODE_HTTPS_ENABLED=true`. `VSCODE_SESSION_ACCESS_KEY` must be 64 lowercase hex characters. The board, gateway, and control URLs must match the configured HTTPS origins. The config file and TLS private keys must not be accessible to group or other users. `OPENLABS_PREVIEW_HOSTS` may be empty before the first real preview is issued; the controller will not start either local service until it obtains and validates the exact hostname from the pinned sandbox's official preview API response. It persists only that hostname, never the signed URL. The gateway also fails closed if started with an empty host allowlist.
 
-Runtime state is a mode-0700 directory under `/private/tmp`; it contains only
-the fixed sandbox identity, budget, process IDs, and sanitized state. A
-confirmed stop removes it. If identity or stop confirmation is ambiguous, the
-state is retained and a new run is refused until GET reconciliation. A failed
-fresh identity check never sends STOP. The write is never replayed.
+The preflight rejects an empty or malformed configuration before asking for the token. It checks the exact pinned sandbox identity and quota before any lifecycle write. New sandbox creation is not implemented. The signed URL and query capability are never printed or persisted. If validation or service startup fails, the controller asks the watchdog to stop the pinned sandbox. The watchdog claims a mode-0600 one-shot marker before its single STOP request, then uses GET only until `stopped` is confirmed. Setup time consumes the 15-minute budget conservatively; normal STOP starts at budget minus the five-minute reserve. On exit, the watchdog verifies and stops only the recorded gateway and board processes. It writes a persistent, mode-0600 sanitized result with the final GET snapshot and cleanup result before removing transient runtime state.
+
+Runtime state is a mode-0700 directory under `/private/tmp`; it contains only the fixed sandbox identity, budget, process IDs, and sanitized state. After confirmed stop, nonempty phase-only diagnostics are copied to a mode-0600 file under `/private/tmp/ai-builder-openlabs-diagnostics/`; the transient runtime directory is then removed. If identity or stop confirmation is ambiguous, the state is retained and a new run is refused until GET reconciliation. A failed fresh identity check never sends STOP. The write is never replayed.
 
 Offline simulation:
 
@@ -42,11 +22,4 @@ Offline simulation:
 python3 -B scripts/test_openlabs_experiment_controller.py
 ```
 
-The tests simulate Codex parent termination, browser disconnection, no user
-response, timeout, manual stop, wrong identity, and credential transport.
-They do not contact OpenLabs or exercise macOS logout/reboot or prolonged API
-outage. If the API is unavailable through the hard deadline, the watchdog
-fails closed and reports unconfirmed rather than stopping an unverified
-resource. The watchdog is detached from the Codex command/session, but it is
-not a LaunchAgent and is not expected to survive user logout, reboot, or OS
-process cleanup.
+The tests simulate Codex parent termination, browser disconnection, no user response, timeout, manual stop, wrong identity, credential transport, HTTPS origin/certificate preflight, and server-only credential separation. They do not contact OpenLabs or exercise macOS logout/reboot or prolonged API outage. If the API is unavailable through the hard deadline, the watchdog fails closed and reports unconfirmed rather than stopping an unverified resource. The watchdog is detached from the Codex command/session, but it is not a LaunchAgent and is not expected to survive user logout, reboot, or OS process cleanup.

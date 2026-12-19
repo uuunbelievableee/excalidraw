@@ -28,6 +28,54 @@ def wait_for_phase(state_file: Path, phases: set[str], timeout: float = 6.0) -> 
 
 
 class DetachedWatchdogTests(unittest.TestCase):
+    def test_main_accepts_one_hidden_token_then_enters_automatic_control_once(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import openlabs_experiment_controller as controller
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_dir = Path(temp_dir) / "runtime"
+            argv = [
+                str(CONTROLLER),
+                "--env-file",
+                str(Path(temp_dir) / "local.env"),
+                "--budget-seconds",
+                "900",
+                "--reserve-seconds",
+                "300",
+            ]
+            with patch.object(sys, "argv", argv), patch.object(
+                controller, "validate_local_services"
+            ), patch.object(controller, "_runtime_dir_path", return_value=state_dir), patch.object(
+                controller.getpass, "getpass", return_value="plk_TEST_FIXTURE"
+            ) as getpass_input, patch.object(
+                controller, "_control_loop", return_value=0
+            ) as run_control, patch.object(
+                controller, "_persist_experiment_result"
+            ):
+                self.assertEqual(controller.main(), 0)
+            getpass_input.assert_called_once()
+            run_control.assert_called_once()
+
+    def test_real_run_requires_preflight_config_before_token_prompt(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(CONTROLLER),
+                "--budget-seconds",
+                "900",
+                "--reserve-seconds",
+                "300",
+            ],
+            cwd=ROOT,
+            input="",
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("HTTPS local service config is required", result.stderr)
+        self.assertNotIn("Lab Token", result.stderr + result.stdout)
+
     def run_scenario(self, scenario: str) -> tuple[Path, dict, dict]:
         runtime_root = Path(tempfile.mkdtemp(prefix="openlabs-controller-test-"))
         self.addCleanup(shutil.rmtree, runtime_root, ignore_errors=True)
@@ -86,6 +134,80 @@ class DetachedWatchdogTests(unittest.TestCase):
         self.assertEqual(state["phase"], "stop_confirmed")
         self.assertEqual(sim["stopRequests"], 1)
         self.assertGreaterEqual(sim["getRequests"], 2)
+
+    def test_terminal_result_archive_keeps_final_get_before_runtime_cleanup(self):
+        runtime, _, sim = self.run_scenario("timeout")
+        archives = list((runtime / "experiment-results").glob("experiment-result-*.json"))
+        self.assertEqual(len(archives), 1)
+        result = json.loads(archives[0].read_text(encoding="utf-8"))
+        self.assertEqual(result["watchdogResult"], "stop_confirmed")
+        self.assertTrue(result["stopAttempted"])
+        self.assertTrue(result["observedStarted"])
+        self.assertEqual(result["finalGet"]["state"], "stopped")
+        self.assertTrue(result["finalGet"]["identityMatchesPinned"])
+        self.assertEqual(result["finalGet"]["usedSeconds"], sim["usedSeconds"])
+        self.assertEqual(archives[0].stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("plk_", archives[0].read_text(encoding="utf-8"))
+        self.assertNotIn("capability", archives[0].read_text(encoding="utf-8"))
+
+    def test_automatic_setup_resumes_and_signs_once_without_commands(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from openlabs_experiment_controller import _run_automatic_setup
+
+        class Client:
+            def __init__(self):
+                self.state = "stopped"
+                self.calls = []
+
+            def _call(self, method, path, payload=None):
+                self.calls.append((method, path, payload))
+                if method == "GET":
+                    return {
+                        "sandbox": {"createdAt": EXPECTED, "state": self.state},
+                        "usage": {"usedSeconds": 10, "limitSeconds": 900},
+                    }
+                if path == "/sandbox":
+                    self.state = "started"
+                    return {}
+                if path == "/sandbox/preview":
+                    return {
+                        "url": "https://lease-17.preview.openlabs.live/?capability=fixture",
+                        "expiresAt": "2030-01-02T03:04:05Z",
+                    }
+                raise AssertionError("unexpected OpenLabs write")
+
+        client = Client()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            env_file = root / "local.env"
+            env_file.write_text("OPENLABS_PREVIEW_HOSTS=\n", encoding="utf-8")
+            env_file.chmod(0o600)
+            state_dir = root / "runtime"
+            state_dir.mkdir(mode=0o700)
+            with patch("openlabs_experiment_controller._start_local_services") as start_services:
+                hostname, expiry = _run_automatic_setup(
+                    client, "plk_TEST_FIXTURE", str(env_file), state_dir
+                )
+            self.assertEqual(hostname, "lease-17.preview.openlabs.live")
+            self.assertEqual(expiry, "2030-01-02T03:04:05Z")
+            self.assertEqual(
+                sum(call[1] == "/sandbox" and call[0] == "POST" for call in client.calls),
+                1,
+            )
+            self.assertEqual(
+                sum(call[1] == "/sandbox/preview" and call[0] == "POST" for call in client.calls),
+                1,
+            )
+            start_services.assert_called_once()
+            self.assertIn(
+                "OPENLABS_PREVIEW_HOSTS=lease-17.preview.openlabs.live",
+                env_file.read_text(encoding="utf-8"),
+            )
+            controller_result = (state_dir / "controller-result.json").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn("capability", controller_result)
+            self.assertNotIn("plk_TEST_FIXTURE", controller_result)
 
     def test_manual_stop_request_uses_same_single_stop_path(self):
         _, state, sim = self.run_scenario("manual-stop")
@@ -154,14 +276,28 @@ class DetachedWatchdogTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             env_file = Path(temp_dir) / "local.env"
+            diagnostics = Path(temp_dir) / "diagnostic.jsonl"
+            diagnostics.touch(mode=0o600)
             env_file.write_text(
-                "LOCAL_VSCODE_HTTPS_ENABLED=true\n"
-                "LOCAL_VSCODE_TLS_CERT_FILE=/tmp/test-cert.pem\n"
-                "VSCODE_SESSION_ACCESS_KEY=" + "a" * 64 + "\n",
+                "\n".join(
+                    [
+                        "LOCAL_VSCODE_HTTPS_ENABLED=true",
+                        "LOCAL_VSCODE_TLS_CERT_FILE=/tmp/test-cert.pem",
+                        "VSCODE_SESSION_ORIGIN=https://board.l1.test:3000",
+                        "VSCODE_GATEWAY_PUBLIC_URL=https://editor.l1.test:3001/",
+                        "VSCODE_GATEWAY_CONTROL_URL=https://editor.l1.test:3001/_control/lease",
+                        "VSCODE_GATEWAY_CONTROL_TOKEN=" + "c" * 64,
+                        "VSCODE_GATEWAY_ACCESS_PASSWORD=gateway-password-fixture",
+                        "VSCODE_SESSION_ACCESS_KEY=" + "a" * 64,
+                    ]
+                )
+                + "\n",
                 encoding="utf-8",
             )
             with patch("openlabs_experiment_controller.subprocess.Popen", return_value=FakeProcess()) as popen:
-                launch_local_vite("plk_PRIVATE_TEST_FIXTURE", str(env_file))
+                launch_local_vite(
+                    "plk_PRIVATE_TEST_FIXTURE", str(env_file), str(diagnostics)
+                )
             command = popen.call_args.args[0]
             child_env = popen.call_args.kwargs["env"]
             self.assertNotIn("plk_PRIVATE_TEST_FIXTURE", command)
@@ -169,7 +305,194 @@ class DetachedWatchdogTests(unittest.TestCase):
             self.assertEqual(child_env["VSCODE_SESSION_PROVIDER"], "openlabs-gateway")
             self.assertEqual(child_env["OPENLABS_ALLOW_NEW_SANDBOX"], "false")
             self.assertEqual(child_env["OPENLABS_CODE_SERVER_AUTH_MODE"], "password")
+            self.assertNotIn("VSCODE_GATEWAY_ACCESS_PASSWORD", child_env)
+            self.assertEqual(
+                child_env["VSCODE_SESSION_DIAGNOSTIC_FILE"], str(diagnostics)
+            )
             self.assertTrue(popen.call_args.kwargs["start_new_session"])
+
+    def test_gateway_gets_only_gateway_credentials_in_server_environment(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from openlabs_experiment_controller import launch_local_gateway
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            env_file = Path(temp_dir) / "local.env"
+            env_file.write_text(
+                "\n".join(
+                    [
+                        "GATEWAY_PUBLIC_HOST=editor.l1.test:3001",
+                        "GATEWAY_BOARD_ORIGIN=https://board.l1.test:3000",
+                        "OPENLABS_PREVIEW_HOSTS=preview.openlabs.example",
+                        "VSCODE_GATEWAY_CONTROL_TOKEN=" + "c" * 64,
+                        "VSCODE_GATEWAY_ACCESS_PASSWORD=gateway-password-fixture",
+                        "TLS_KEY_FILE=/tmp/gateway-key.pem",
+                        "TLS_CERT_FILE=/tmp/gateway-cert.pem",
+                        "OPENLABS_TOKEN=plk_FORBIDDEN",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with patch("openlabs_experiment_controller.subprocess.Popen") as popen:
+                try:
+                    launch_local_gateway(str(env_file))
+                except RuntimeError as error:
+                    self.assertEqual(str(error), "env_file_must_not_contain_openlabs_token")
+                else:
+                    self.fail("gateway launcher accepted a Lab Token in its config")
+
+            env_file.write_text(
+                env_file.read_text(encoding="utf-8").replace(
+                    "OPENLABS_TOKEN=plk_FORBIDDEN\n", ""
+                ),
+                encoding="utf-8",
+            )
+            with patch(
+                "openlabs_experiment_controller.subprocess.Popen",
+                return_value=type("FakeProcess", (), {"pid": 24681})(),
+            ) as popen:
+                launch_local_gateway(str(env_file))
+            child_env = popen.call_args.kwargs["env"]
+            command = popen.call_args.args[0]
+            self.assertIn("VSCODE_GATEWAY_CONTROL_TOKEN", child_env)
+            self.assertIn("VSCODE_GATEWAY_ACCESS_PASSWORD", child_env)
+            self.assertNotIn("OPENLABS_TOKEN", child_env)
+            self.assertNotIn("VSCODE_SESSION_ACCESS_KEY", child_env)
+            self.assertNotIn("plk_", " ".join(command))
+            self.assertTrue(popen.call_args.kwargs["start_new_session"])
+
+    def test_gateway_launcher_fails_closed_before_preview_host_validation(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from openlabs_experiment_controller import launch_local_gateway
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            env_file = Path(temp_dir) / "local.env"
+            env_file.write_text("OPENLABS_PREVIEW_HOSTS=\n", encoding="utf-8")
+            with patch("openlabs_experiment_controller.subprocess.Popen") as popen:
+                with self.assertRaisesRegex(RuntimeError, "preview_host_not_validated"):
+                    launch_local_gateway(str(env_file))
+            popen.assert_not_called()
+
+    def test_preview_host_is_taken_from_validated_api_response_only(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from openlabs_experiment_controller import issue_preview
+
+        class Client:
+            def _call(self, method, path, payload=None):
+                if method == "GET":
+                    return {
+                        "sandbox": {"createdAt": EXPECTED, "state": "started"},
+                        "usage": {"usedSeconds": 5, "limitSeconds": 900},
+                    }
+                self.asserted_preview_request = (method, path, payload)
+                return {
+                    "url": "https://lease-17.preview.openlabs.live/?capability=fixture",
+                    "expiresAt": "2030-01-02T03:04:05Z",
+                }
+
+        client = Client()
+        hostname, expiry = issue_preview(client)
+        self.assertEqual(hostname, "lease-17.preview.openlabs.live")
+        self.assertNotIn("capability", hostname + expiry)
+        self.assertEqual(
+            client.asserted_preview_request,
+            ("POST", "/sandbox/preview", {"port": 8080}),
+        )
+
+    def test_preview_api_response_rejects_unsafe_upstream_addresses(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from openlabs_experiment_controller import issue_preview
+
+        class Client:
+            def __init__(self, preview_url):
+                self.preview_url = preview_url
+
+            def _call(self, method, path, payload=None):
+                if method == "GET":
+                    return {
+                        "sandbox": {"createdAt": EXPECTED, "state": "started"},
+                        "usage": {"usedSeconds": 5, "limitSeconds": 900},
+                    }
+                return {
+                    "url": self.preview_url,
+                    "expiresAt": "2030-01-02T03:04:05Z",
+                }
+
+        for url in (
+            "http://lease.preview.openlabs.live/",
+            "https://127.0.0.1/",
+            "https://user@lease.preview.openlabs.live/",
+            "https://lease.preview.openlabs.live:444/",
+            "https://lease.preview.openlabs.live/#fragment",
+            "https://editor.example/",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaisesRegex(RuntimeError, "preview_response_invalid"):
+                    issue_preview(Client(url))
+
+    def test_preview_host_store_persists_only_hostname_in_private_config(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from openlabs_experiment_controller import _store_validated_preview_host
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config = Path(temp_dir) / "local.env"
+            config.write_text(
+                "VSCODE_SESSION_ORIGIN=https://localhost:3000\n"
+                "OPENLABS_PREVIEW_HOSTS=\n",
+                encoding="utf-8",
+            )
+            config.chmod(0o600)
+            _store_validated_preview_host(
+                str(config), "lease-17.preview.openlabs.live"
+            )
+            self.assertIn(
+                "OPENLABS_PREVIEW_HOSTS=lease-17.preview.openlabs.live",
+                config.read_text(encoding="utf-8"),
+            )
+            self.assertNotIn("capability", config.read_text(encoding="utf-8"))
+            self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+
+    def test_local_service_preflight_checks_https_origins_and_certificate_files(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from openlabs_experiment_controller import validate_local_services
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config = Path(temp_dir) / "local.env"
+            cert = Path(temp_dir) / "tls.crt"
+            key = Path(temp_dir) / "tls.key"
+            cert.write_text("offline certificate fixture")
+            key.write_text("offline private key fixture")
+            key.chmod(0o600)
+            lines = {
+                "VSCODE_SESSION_ORIGIN": "https://board.l1.test:3000",
+                "VSCODE_SESSION_ACCESS_KEY": "a" * 64,
+                "VSCODE_GATEWAY_PUBLIC_URL": "https://editor.l1.test:3001/",
+                "VSCODE_GATEWAY_CONTROL_URL": "https://editor.l1.test:3001/_control/lease",
+                "VSCODE_GATEWAY_CONTROL_TOKEN": "c" * 64,
+                "VSCODE_GATEWAY_ACCESS_PASSWORD": "gateway-password-fixture",
+                "GATEWAY_PUBLIC_HOST": "editor.l1.test:3001",
+                "GATEWAY_PORT": "3001",
+                "GATEWAY_BOARD_ORIGIN": "https://board.l1.test:3000",
+                "OPENLABS_PREVIEW_HOSTS": "preview.openlabs.example",
+                "GATEWAY_BIND_HOST": "127.0.0.1",
+                "LOCAL_VSCODE_HTTPS_ENABLED": "true",
+                "TLS_KEY_FILE": str(key),
+                "TLS_CERT_FILE": str(cert),
+                "LOCAL_VSCODE_TLS_KEY_FILE": str(key),
+                "LOCAL_VSCODE_TLS_CERT_FILE": str(cert),
+            }
+            config.write_text("\n".join(f"{k}={v}" for k, v in lines.items()))
+            config.chmod(0o600)
+            validate_local_services(str(config))
+
+            lines["OPENLABS_PREVIEW_HOSTS"] = ""
+            config.write_text("\n".join(f"{k}={v}" for k, v in lines.items()))
+            validate_local_services(str(config))
+
+            lines["VSCODE_SESSION_ORIGIN"] = "https://other.l1.test:3000"
+            config.write_text("\n".join(f"{k}={v}" for k, v in lines.items()))
+            with self.assertRaisesRegex(RuntimeError, "local_origin_configuration_mismatch"):
+                validate_local_services(str(config))
 
     def test_vite_rejects_token_in_environment_file(self):
         sys.path.insert(0, str(ROOT / "scripts"))
@@ -196,7 +519,10 @@ class DetachedWatchdogTests(unittest.TestCase):
             ]
             with patch("openlabs_experiment_controller.subprocess.run", side_effect=good), patch(
                 "openlabs_experiment_controller.os.getpgid", return_value=123
-            ), patch("openlabs_experiment_controller.os.killpg") as killpg:
+            ), patch("openlabs_experiment_controller.os.killpg") as killpg, patch(
+                "openlabs_experiment_controller.os.kill",
+                side_effect=ProcessLookupError,
+            ):
                 self.assertTrue(_stop_owned_vite(state_dir))
                 killpg.assert_called_once_with(123, __import__("signal").SIGTERM)
 
