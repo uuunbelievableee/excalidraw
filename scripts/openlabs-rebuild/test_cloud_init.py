@@ -81,7 +81,7 @@ class InitTests(unittest.TestCase):
         self.assertIn('existing',p.read_text())
     def test_unowned_port_not_killed(self):
         with patch.object(c,'occupied',return_value=True),patch.object(c.subprocess,'Popen',side_effect=AssertionError('spawn')),patch.object(c.os,'killpg',side_effect=AssertionError('kill')):
-            with self.assertRaises(c.InitError):c.start(self.home,self.home/'config',self.home,self.state,'fake',self.log)
+            with self.assertRaises(c.InitError):c.start(self.home,self.home/'config',self.home,self.state,'fake',lambda *a,**k:None,'a'*24)
     def test_health_rejects_anonymous_editor(self):
         with patch.object(c,'local_request',side_effect=[(200,{},b'<title>code-server</title><input name="password">'),(200,{},b'editor')]):
             with self.assertRaises(c.InitError):c.health('fake')
@@ -105,9 +105,12 @@ class InitTests(unittest.TestCase):
 
     def test_service_environment_does_not_inherit_token(self):
         child=Mock();child.pid=999999;child.poll.return_value=None
-        with patch.dict(os.environ,{'OPENLABS_TOKEN':'plk_FAKE','PASSWORD':'not-inherited'}),patch.object(c,'occupied',side_effect=[False,True]),patch.object(c,'health'),patch.object(c.subprocess,'Popen',return_value=child) as spawn:
-            c.start(self.home,self.home/'config',self.home,self.state,'fake',self.log)
+        health={'loginHttpStatus':200,'authenticatedEditorHttpStatus':200,'loginFormVerified':True,'passwordAuthenticationVerified':True,'authenticatedEditorVerified':True}
+        with patch.dict(os.environ,{'OPENLABS_TOKEN':'plk_FAKE','PASSWORD':'not-inherited'}),patch.object(c,'occupied',side_effect=[False,True,True]),patch.object(c,'health',return_value=health),patch.object(c,'process_matches',return_value=True),patch.object(c.subprocess,'Popen',return_value=child) as spawn:
+            result=c.start(self.home,self.home/'config',self.home,self.state,'fake',lambda *a,**k:None,'a'*24)
         env=spawn.call_args.kwargs['env'];self.assertNotIn('OPENLABS_TOKEN',env);self.assertNotIn('PASSWORD',env)
+        self.assertTrue(result['processVerified']);self.assertTrue(result['portListening']);self.assertEqual(result['health']['authenticatedEditorHttpStatus'],200)
+        self.assertIs(spawn.call_args.kwargs['stderr'],subprocess.STDOUT);self.assertNotEqual(spawn.call_args.kwargs['stdout'],subprocess.DEVNULL)
     def test_download_redirect_rejects_untrusted_host(self):
         with self.assertRaises(c.InitError):c.OfficialRedirect().redirect_request(None,None,302,'',{},'https://evil.invalid/package')
     def test_symlink_escape_refused(self):
@@ -127,9 +130,48 @@ class InitTests(unittest.TestCase):
         subprocess.run([node,'-e',js,str(private)],input=json.dumps({'ciphertext':ciphertext,'expected':password}).encode(),check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     def test_failed_health_only_terminates_new_owned_child(self):
         child=Mock();child.pid=999999;child.poll.return_value=None
-        with patch.object(c,'occupied',side_effect=[False,True]),patch.object(c,'health',side_effect=c.InitError('failed')),patch.object(c.subprocess,'Popen',return_value=child),patch.object(c.os,'killpg') as kill:
-            with self.assertRaises(c.InitError):c.start(self.home,self.home/'config',self.home,self.state,'fake',self.log)
+        with patch.object(c.time,'monotonic',side_effect=[0,31]),patch.object(c.time,'sleep'),patch.object(c,'occupied',side_effect=[False,True]),patch.object(c,'health',side_effect=c.InitError('failed')),patch.object(c.subprocess,'Popen',return_value=child),patch.object(c.os,'killpg') as kill:
+            with self.assertRaises(c.InitError) as raised:c.start(self.home,self.home/'config',self.home,self.state,'fake',lambda *a,**k:None,'a'*24)
             kill.assert_called_once_with(child.pid,c.signal.SIGTERM)
+            self.assertIsNone(raised.exception.exit_code)
+
+    def test_process_exit_code_and_allowlisted_diagnostic_are_preserved(self):
+        child=Mock();child.pid=999998;child.poll.return_value=17
+        def spawn(*args,**kwargs):
+            kwargs['stdout'].write(b'Error: EACCES permission denied for synthetic fixture')
+            return child
+        with patch.object(c,'occupied',return_value=False),patch.object(c.subprocess,'Popen',side_effect=spawn):
+            with self.assertRaises(c.InitError) as raised:c.start(self.home,self.home/'config',self.home,self.state,'fake',lambda *a,**k:None,'b'*24)
+        self.assertEqual(raised.exception.code,'service_process_exited')
+        self.assertEqual(raised.exception.exit_code,17);self.assertEqual(raised.exception.diagnostic_code,'permission_denied')
+
+    def test_existing_start_reuses_install_and_password_without_modifying_config(self):
+        base=self.home/'.local/lib'/('code-server-'+c.VERSION+'-linux-amd64');base.mkdir(parents=True)
+        (base/'bin').mkdir();(base/'bin/code-server').write_text('fixture')
+        state=self.home/'.local/state/ai-builder-init';state.mkdir(parents=True)
+        (self.home/'.config/code-server').mkdir(parents=True)
+        config=self.home/'.config/code-server/config.yaml';config.write_text('bind-addr: 0.0.0.0:8080\nauth: password\npassword: "unchanged-password-fixture-0123456789"\n');config.chmod(0o600)
+        manifest=state/'authentication.json';manifest.write_text(json.dumps({'configSHA256':c.digest(config)}))
+        installation=state/'installation.json';installation.write_text(json.dumps({'version':c.VERSION,'arch':'amd64','asset':c.ASSETS['amd64'],'tree':c.tree_hashes(base)}))
+        before=config.read_bytes();service={'pid':321,'health':{'authenticatedEditorHttpStatus':200,'authenticatedEditorVerified':True}}
+        with patch.object(c.platform,'system',return_value='Linux'),patch.object(c.platform,'machine',return_value='x86_64'),patch.object(c.Path,'home',return_value=self.home),patch.object(c,'start',return_value=service) as start:
+            receipt=c.start_existing('c'*24)
+        self.assertTrue(receipt['ready']);self.assertTrue(receipt['installationReused']);self.assertTrue(receipt['passwordConfigUnchanged'])
+        self.assertEqual(receipt['attemptId'],'c'*24);self.assertEqual(config.read_bytes(),before);start.assert_called_once()
+
+    def test_existing_start_reuses_install_and_password_without_modifying_config(self):
+        base=self.home/'.local/lib'/('code-server-'+c.VERSION+'-linux-amd64');base.mkdir(parents=True)
+        (base/'bin').mkdir();(base/'bin/code-server').write_text('fixture')
+        state=self.home/'.local/state/ai-builder-init';state.mkdir(parents=True)
+        (self.home/'.config/code-server').mkdir(parents=True)
+        config=self.home/'.config/code-server/config.yaml';config.write_text('bind-addr: 0.0.0.0:8080\nauth: password\npassword: "unchanged-password-fixture-0123456789"\n');config.chmod(0o600)
+        manifest=state/'authentication.json';manifest.write_text(json.dumps({'configSHA256':c.digest(config)}))
+        installation=state/'installation.json';installation.write_text(json.dumps({'version':c.VERSION,'arch':'amd64','asset':c.ASSETS['amd64'],'tree':c.tree_hashes(base)}))
+        before=config.read_bytes();service={'pid':321,'health':{'authenticatedEditorHttpStatus':200,'authenticatedEditorVerified':True}}
+        with patch.object(c.platform,'system',return_value='Linux'),patch.object(c.platform,'machine',return_value='x86_64'),patch.object(c.Path,'home',return_value=self.home),patch.object(c,'start',return_value=service) as start:
+            receipt=c.start_existing('c'*24)
+        self.assertTrue(receipt['ready']);self.assertTrue(receipt['installationReused']);self.assertTrue(receipt['passwordConfigUnchanged'])
+        self.assertEqual(receipt['attemptId'],'c'*24);self.assertEqual(config.read_bytes(),before);start.assert_called_once()
 
     def test_apply_failure_resets_readiness_and_redacts_error(self):
         config=self.home/'config.yaml';config.write_text('fixture')
@@ -137,10 +179,13 @@ class InitTests(unittest.TestCase):
         with patch.object(c.platform,'system',return_value='Linux'),patch.object(c.platform,'machine',return_value='x86_64'),patch.object(c.platform,'libc_ver',return_value=('glibc','2.36')),patch.object(c.Path,'home',return_value=self.home),patch.object(c,'install',return_value=self.home),patch.object(c,'configure',return_value=(config,secret)),patch.object(c.subprocess,'run',return_value=Mock(returncode=0,stdout=b'4.146.0 fixture')),patch.object(c,'start',side_effect=c.InitError(secret)),patch('sys.argv',['cloud_init.py','--apply','--public-key',str(self.home/'public.pem')]),contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(c.main(),1)
         state=self.home/'.local/state/ai-builder-init'
-        self.assertEqual(json.loads((state/'ready.json').read_text()),{'ready':False})
+        receipt=json.loads((state/'ready.json').read_text())
+        self.assertFalse(receipt['ready']);self.assertEqual(receipt['phase'],'failed');self.assertEqual(receipt['failureCode'],'initialization_failed')
+        self.assertRegex(receipt['attemptId'],r'^[a-f0-9]{24}$')
         self.assertNotIn(secret,output.getvalue()+(state/'events.jsonl').read_text())
-        events=[json.loads(x)['event'] for x in (state/'events.jsonl').read_text().splitlines()]
-        self.assertEqual(events,['begin','authentication_ready','failed'])
+        events=[json.loads(x) for x in (state/'events.jsonl').read_text().splitlines()]
+        self.assertEqual([event['event'] for event in events],['begin','authentication_ready','failed'])
+        self.assertTrue(all(event['attemptId']==receipt['attemptId'] for event in events))
 
 
 if __name__=="__main__":unittest.main()
