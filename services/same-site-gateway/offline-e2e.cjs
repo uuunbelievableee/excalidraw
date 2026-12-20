@@ -42,6 +42,7 @@ const tlsRequest = (options, data, ca) =>
       res.on("end", () =>
         resolve({
           status: res.statusCode,
+          headers: res.headers,
           body: Buffer.concat(chunks).toString(),
         }),
       );
@@ -304,6 +305,107 @@ const tlsUpgradeStatus = (options, ca) =>
     assert.equal(rotatedPreviewRejected.status, 400);
     const control = await postLease(leaseBody, undefined, "2".repeat(32));
     assert.equal(control.status, 204);
+    const directPreviewPage = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: previewPort,
+        servername: "preview.l1.test",
+        method: "GET",
+        path: `/p/fixed/?cap=${secrets.capability}`,
+        headers: { Host: `preview.l1.test:${previewPort}` },
+      },
+      null,
+      cert,
+    );
+    assert.equal(directPreviewPage.status, 200);
+    assert.match(directPreviewPage.body, /Code-server password/);
+    const gatewayChallenge = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "GET",
+        path: "/",
+        headers: { Host: gatewayHost },
+      },
+      null,
+      cert,
+    );
+    const challengeValue = gatewayChallenge.body.match(
+      /name="challenge" value="([A-Za-z0-9_-]+)"/,
+    )?.[1];
+    const originSetCookie = gatewayChallenge.headers["set-cookie"];
+    const originCookie = (Array.isArray(originSetCookie)
+      ? originSetCookie
+      : [originSetCookie]
+    )
+      .filter(Boolean)
+      .map((value) => value.split(";", 1)[0])
+      .find((value) => value.startsWith("__Host-gateway-origin="));
+    assert.equal(gatewayChallenge.status, 401);
+    assert.ok(challengeValue && originCookie);
+    const gatewayLoginBody = new URLSearchParams({
+      challenge: challengeValue,
+      password: secrets.access,
+    }).toString();
+    const gatewayLogin = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "POST",
+        path: "/_gateway/login",
+        headers: {
+          Host: gatewayHost,
+          Origin: `https://${gatewayHost}`,
+          Cookie: originCookie,
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Content-Length": Buffer.byteLength(gatewayLoginBody),
+        },
+      },
+      gatewayLoginBody,
+      cert,
+    );
+    const gatewayLoginSetCookie = gatewayLogin.headers["set-cookie"];
+    const gatewaySessionCookie = (Array.isArray(gatewayLoginSetCookie)
+      ? gatewayLoginSetCookie
+      : [gatewayLoginSetCookie]
+    )
+      .filter(Boolean)
+      .map((value) => value.split(";", 1)[0])
+      .find((value) => value.startsWith("__Host-gateway-session="));
+    assert.equal(gatewayLogin.status, 303);
+    assert.ok(gatewaySessionCookie);
+    const abProbeRequestId = "e".repeat(32);
+    const gatewayPreviewPage = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "GET",
+        path: "/",
+        headers: {
+          Host: gatewayHost,
+          Cookie: gatewaySessionCookie,
+          "X-Vscode-Session-Request-Id": abProbeRequestId,
+        },
+      },
+      null,
+      cert,
+    );
+    assert.equal(gatewayPreviewPage.status, directPreviewPage.status);
+    assert.match(gatewayPreviewPage.body, /Code-server password/);
+    const abProbeDiagnostic = readFileSync(diagnosticFile, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+      .find(
+        (event) =>
+          event.event === "editor_probe_response" &&
+          event.requestId === abProbeRequestId,
+      );
+    assert.equal(abProbeDiagnostic?.httpStatus, 200);
+    assert.equal(abProbeDiagnostic?.reason, "upstream_response");
     const invalidHostLease = JSON.stringify({
       ...JSON.parse(leaseBody),
       previewUrl: "https://unapproved.preview.invalid/session/opaque",
@@ -486,7 +588,11 @@ const tlsUpgradeStatus = (options, ca) =>
       .split("\n")
       .filter(Boolean)
       .map((line) => JSON.parse(line))
-      .find((event) => event.event === "editor_probe_response");
+      .find(
+        (event) =>
+          event.event === "editor_probe_response" &&
+          event.requestId === probeRequestId,
+      );
     assert.deepEqual(editorProbeDiagnostic, {
       service: "gateway",
       event: "editor_probe_response",
@@ -655,6 +761,7 @@ const tlsUpgradeStatus = (options, ca) =>
         seededPreviewLeaseAccepted: true,
         renewalKeepsIframeAndCookie: true,
         syntheticUpstreamOnly: true,
+        samePreviewDirectAndGatewayComparison: true,
       }),
     );
     await context.close();

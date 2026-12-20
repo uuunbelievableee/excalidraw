@@ -30,7 +30,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from openlabs_runtime import EXPECTED, OpenLabs
-from openlabs_session_gateway_probe import ProbeFailure, run_probe
+from openlabs_session_gateway_probe import ProbeFailure, run_comparison
 
 MAX_BUDGET_SECONDS = 900
 MIN_SHUTDOWN_RESERVE_SECONDS = 300
@@ -662,6 +662,13 @@ def _write_controller_result(
     request_id: str | None = None,
     session_api_http_status: int | None = None,
     gateway_editor_http_status: int | None = None,
+    gateway_editor_ready: bool | None = None,
+    gateway_editor_content_type: str | None = None,
+    direct_preview_http_status: int | None = None,
+    direct_preview_ready: bool | None = None,
+    direct_preview_content_type: str | None = None,
+    direct_preview_reason: str | None = None,
+    decision: str | None = None,
 ) -> None:
     path = state_dir / "controller-result.json"
     try:
@@ -689,6 +696,28 @@ def _write_controller_result(
         record["sessionApiHttpStatus"] = session_api_http_status
     if isinstance(gateway_editor_http_status, int):
         record["gatewayEditorHttpStatus"] = gateway_editor_http_status
+    if isinstance(gateway_editor_ready, bool):
+        record["gatewayEditorReady"] = gateway_editor_ready
+    if gateway_editor_content_type in {"text/html", "application/xhtml+xml", "other"}:
+        record["gatewayEditorContentType"] = gateway_editor_content_type
+    if isinstance(direct_preview_http_status, int):
+        record["directPreviewHttpStatus"] = direct_preview_http_status
+    if isinstance(direct_preview_ready, bool):
+        record["directPreviewReady"] = direct_preview_ready
+    if direct_preview_content_type in {"text/html", "application/xhtml+xml", "other"}:
+        record["directPreviewContentType"] = direct_preview_content_type
+    if direct_preview_reason is not None and re.fullmatch(
+        r"[a-z0-9_]{1,64}", direct_preview_reason
+    ):
+        record["directPreviewReason"] = direct_preview_reason
+    if decision in {
+        "both_paths_ready",
+        "direct_ready_gateway_failed",
+        "direct_failed_gateway_ready",
+        "both_paths_failed",
+        "session_flow_failed_after_direct_probe",
+    }:
+        record["comparisonDecision"] = decision
     _write_private_json(path, record)
 
 
@@ -1335,8 +1364,9 @@ def _run_automatic_setup(
         services_ready=True,
     )
     try:
-        probe_result = run_probe(env_file)
+        probe_result = run_comparison(env_file, initial_preview_url, expires_at)
     except ProbeFailure as error:
+        evidence = error.evidence
         _write_controller_result(
             state_dir,
             "failed",
@@ -1344,8 +1374,36 @@ def _run_automatic_setup(
             failure_reason=error.reason,
             http_status=error.http_status,
             request_id=error.request_id,
+            direct_preview_http_status=evidence.get("directPreviewHttpStatus"),
+            direct_preview_ready=evidence.get("directPreviewReady"),
+            direct_preview_content_type=evidence.get("directPreviewContentType"),
+            direct_preview_reason=evidence.get("directPreviewReason"),
+            gateway_editor_http_status=evidence.get("gatewayEditorHttpStatus"),
+            gateway_editor_ready=evidence.get("gatewayEditorReady"),
+            decision=evidence.get("decision"),
         )
-        raise RuntimeError("programmatic_session_gateway_probe_failed") from error
+        print(
+            "PROGRAMMATIC_AB_FAILED: "
+            + json.dumps(
+                {
+                    "requestId": error.request_id,
+                    "stage": error.stage,
+                    "reason": error.reason,
+                    "httpStatus": error.http_status,
+                    "comparisonDecision": evidence.get("decision"),
+                    "directPreviewHttpStatus": evidence.get(
+                        "directPreviewHttpStatus"
+                    ),
+                    "directPreviewReady": evidence.get("directPreviewReady"),
+                    "gatewayEditorHttpStatus": evidence.get(
+                        "gatewayEditorHttpStatus"
+                    ),
+                },
+                separators=(",", ":"),
+            )
+        )
+        _request_watchdog_stop(state_dir)
+        return hostname, expires_at, initial_preview_url
     except Exception:
         _write_controller_result(
             state_dir,
@@ -1354,22 +1412,34 @@ def _run_automatic_setup(
             failure_reason="unexpected_error",
         )
         raise RuntimeError("programmatic_session_gateway_probe_failed")
+    passed = bool(probe_result["passed"])
     _write_controller_result(
         state_dir,
-        "programmatic_probe_passed",
+        "programmatic_probe_passed" if passed else "programmatic_probe_failed",
+        failure_stage=None if passed else "programmatic_comparison",
+        failure_reason=None if passed else probe_result["decision"],
         session_api_http_status=probe_result["sessionApiHttpStatus"],
         gateway_editor_http_status=probe_result["gatewayEditorHttpStatus"],
+        gateway_editor_ready=probe_result["gatewayEditorReady"],
+        gateway_editor_content_type=probe_result["gatewayEditorContentType"],
+        direct_preview_http_status=probe_result["directPreviewHttpStatus"],
+        direct_preview_ready=probe_result["directPreviewReady"],
+        direct_preview_content_type=probe_result["directPreviewContentType"],
+        direct_preview_reason=probe_result["directPreviewReason"],
+        decision=probe_result["decision"],
         request_id=probe_result["requestId"],
     )
     print(
-        "PROGRAMMATIC_PROBE_PASSED: "
+        "PROGRAMMATIC_AB_COMPLETE: "
         + json.dumps(
             {
                 "requestId": probe_result["requestId"],
                 "sessionApiHttpStatus": probe_result["sessionApiHttpStatus"],
-                "gatewayEditorHttpStatus": probe_result[
-                    "gatewayEditorHttpStatus"
-                ],
+                "directPreviewHttpStatus": probe_result["directPreviewHttpStatus"],
+                "directPreviewReady": probe_result["directPreviewReady"],
+                "gatewayEditorHttpStatus": probe_result["gatewayEditorHttpStatus"],
+                "gatewayEditorReady": probe_result["gatewayEditorReady"],
+                "comparisonDecision": probe_result["decision"],
             },
             separators=(",", ":"),
         )

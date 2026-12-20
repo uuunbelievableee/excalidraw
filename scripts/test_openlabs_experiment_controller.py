@@ -281,12 +281,19 @@ class DetachedWatchdogTests(unittest.TestCase):
                     return_value=False,
                 ),
                 patch(
-                    "openlabs_experiment_controller.run_probe",
+                    "openlabs_experiment_controller.run_comparison",
                     return_value={
                         "passed": True,
                         "requestId": "a" * 32,
                         "sessionApiHttpStatus": 200,
+                        "directPreviewHttpStatus": 200,
+                        "directPreviewContentType": "text/html",
+                        "directPreviewReady": True,
+                        "directPreviewReason": "editor_page_ready",
                         "gatewayEditorHttpStatus": 200,
+                        "gatewayEditorContentType": "text/html",
+                        "gatewayEditorReady": True,
+                        "decision": "both_paths_ready",
                     },
                 ),
                 patch("openlabs_experiment_controller._notify_operator"),
@@ -321,7 +328,7 @@ class DetachedWatchdogTests(unittest.TestCase):
             self.assertNotIn("capability", env_file.read_text(encoding="utf-8"))
             self.assertNotIn("plk_TEST_FIXTURE", controller_result)
 
-    def test_programmatic_probe_failure_is_saved_before_browser_open(self):
+    def test_programmatic_probe_failure_is_saved_before_stop_request(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         from openlabs_experiment_controller import (
             ProbeFailure,
@@ -361,9 +368,21 @@ class DetachedWatchdogTests(unittest.TestCase):
             with (
                 patch("openlabs_experiment_controller._start_local_services"),
                 patch(
-                    "openlabs_experiment_controller.run_probe",
+                    "openlabs_experiment_controller.run_comparison",
                     side_effect=ProbeFailure(
-                        "session_api", "session_unavailable", 503, "b" * 32
+                        "gateway_editor_http",
+                        "editor_http_rejected",
+                        502,
+                        "b" * 32,
+                        {
+                            "directPreviewHttpStatus": 200,
+                            "directPreviewContentType": "text/html",
+                            "directPreviewReady": True,
+                            "directPreviewReason": "editor_page_ready",
+                            "gatewayEditorHttpStatus": 502,
+                            "gatewayEditorReady": False,
+                            "decision": "direct_ready_gateway_failed",
+                        },
                     ),
                 ),
                 patch(
@@ -372,20 +391,24 @@ class DetachedWatchdogTests(unittest.TestCase):
                 ),
                 patch("openlabs_experiment_controller._notify_operator"),
             ):
-                with self.assertRaisesRegex(
-                    RuntimeError, "programmatic_session_gateway_probe_failed"
-                ):
-                    _run_automatic_setup(
-                        Client(), "plk_TEST_FIXTURE", str(env_file), state_dir
-                    )
+                _run_automatic_setup(
+                    Client(), "plk_TEST_FIXTURE", str(env_file), state_dir
+                )
             result = json.loads(
                 (state_dir / "controller-result.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(result["failureStage"], "programmatic_session_api")
-            self.assertEqual(result["failureReason"], "session_unavailable")
-            self.assertEqual(result["failureHttpStatus"], 503)
+            self.assertEqual(result["failureStage"], "programmatic_gateway_editor_http")
+            self.assertEqual(result["failureReason"], "editor_http_rejected")
+            self.assertEqual(result["failureHttpStatus"], 502)
             self.assertEqual(result["requestId"], "b" * 32)
+            self.assertEqual(result["directPreviewHttpStatus"], 200)
+            self.assertTrue(result["directPreviewReady"])
+            self.assertEqual(result["gatewayEditorHttpStatus"], 502)
+            self.assertEqual(
+                result["comparisonDecision"], "direct_ready_gateway_failed"
+            )
             open_browser.assert_not_called()
+            self.assertTrue((state_dir / "stop.request").exists())
             self.assertNotIn("capability", json.dumps(result))
 
     def test_manual_stop_request_uses_same_single_stop_path(self):

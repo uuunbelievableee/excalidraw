@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Programmatically verify the protected session API and same-site editor page.
+"""Programmatically compare one official preview with its same-site gateway.
 
 The probe uses the configured application key and gateway password through their
 normal HTTPS forms. Secrets, cookies, response bodies, and preview URLs stay in
@@ -14,12 +14,11 @@ import re
 import socket
 import stat
 import ssl
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 from uuid import uuid4
 
 
@@ -30,12 +29,14 @@ class ProbeFailure(RuntimeError):
         reason: str,
         http_status: int | None = None,
         request_id: str | None = None,
+        evidence: dict[str, Any] | None = None,
     ):
         super().__init__(reason)
         self.stage = stage
         self.reason = reason
         self.http_status = http_status
         self.request_id = request_id
+        self.evidence = evidence or {}
 
     def safe_result(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -47,6 +48,7 @@ class ProbeFailure(RuntimeError):
             result["httpStatus"] = self.http_status
         if self.request_id is not None:
             result["requestId"] = self.request_id
+        result.update(self.evidence)
         return result
 
 
@@ -128,6 +130,145 @@ def _load_env(path: str) -> dict[str, str]:
     if "OPENLABS_TOKEN" in values:
         raise ProbeFailure("configuration", "lab_token_must_not_be_persisted")
     return values
+
+
+def _editor_page_snapshot(
+    url: str,
+    context: ssl.SSLContext,
+    headers: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    original = urlsplit(url)
+    if original.scheme != "https" or not original.hostname or original.username or original.password:
+        return {
+            "httpStatus": None,
+            "contentType": None,
+            "ready": False,
+            "reason": "https_preview_required",
+        }
+    prefix = original.path if original.path.endswith("/") else original.path.rsplit("/", 1)[0] + "/"
+    current = url
+    for _ in range(5):
+        try:
+            status, response_headers, body = _request(current, "GET", context, headers)
+        except ProbeFailure as error:
+            return {
+                "httpStatus": None,
+                "contentType": None,
+                "ready": False,
+                "reason": error.reason,
+            }
+        content_type = (_header(response_headers, "content-type") or "").split(";", 1)[0].lower()
+        location = _header(response_headers, "location")
+        if status in {301, 302, 303, 307, 308} and location:
+            target = urlsplit(urljoin(current, location))
+            if (
+                target.scheme != original.scheme
+                or target.netloc != original.netloc
+                or target.username
+                or target.password
+                or not target.path.startswith(prefix)
+            ):
+                return {
+                    "httpStatus": status,
+                    "contentType": content_type,
+                    "ready": False,
+                    "reason": "editor_redirect_rejected",
+                }
+            # Preserve the signed preview query in memory for same-origin redirects.
+            if original.query:
+                target_params = parse_qsl(target.query, keep_blank_values=True)
+                target_names = {key for key, _ in target_params}
+                target_params.extend(
+                    (key, value)
+                    for key, value in parse_qsl(
+                        original.query, keep_blank_values=True
+                    )
+                    if key not in target_names
+                )
+                target = target._replace(query=urlencode(target_params))
+            current = target.geturl()
+            continue
+        ready = status == 200 and content_type == "text/html" and b"code-server" in body.lower()
+        return {
+            "httpStatus": status,
+            "contentType": content_type,
+            "ready": ready,
+            "reason": "editor_page_ready" if ready else "editor_page_not_ready",
+        }
+    return {
+        "httpStatus": status,
+        "contentType": content_type,
+        "ready": False,
+        "reason": "editor_redirect_limit",
+    }
+
+
+def run_comparison(
+    env_file: str,
+    initial_preview_url: str,
+    initial_preview_expires_at: str,
+    direct_ca_file: str | None = None,
+) -> dict[str, Any]:
+    """Compare the exact in-memory preview URL with the same gateway lease."""
+    try:
+        expires = datetime.fromisoformat(initial_preview_expires_at.replace("Z", "+00:00"))
+    except (AttributeError, ValueError) as error:
+        raise ProbeFailure("preview", "initial_preview_expiry_invalid") from error
+    if expires.timestamp() <= time.time() + 120:
+        raise ProbeFailure("preview", "initial_preview_expired_or_near_expiry")
+    direct_context = ssl.create_default_context(cafile=direct_ca_file)
+    direct = _editor_page_snapshot(initial_preview_url, direct_context)
+    try:
+        gateway_result = run_probe(env_file)
+    except ProbeFailure as error:
+        direct_ready = direct["ready"]
+        gateway_status = (
+            error.http_status if error.stage == "gateway_editor_http" else None
+        )
+        decision = (
+            "direct_ready_gateway_failed"
+            if direct_ready and gateway_status is not None
+            else "both_paths_failed"
+            if not direct_ready and gateway_status is not None
+            else "session_flow_failed_after_direct_probe"
+        )
+        error.evidence.update(
+            {
+                "directPreviewHttpStatus": direct["httpStatus"],
+                "directPreviewContentType": direct["contentType"],
+                "directPreviewReady": direct["ready"],
+                "directPreviewReason": direct["reason"],
+                "gatewayEditorHttpStatus": gateway_status,
+                "gatewayEditorReady": False if gateway_status is not None else None,
+                "decision": decision,
+            }
+        )
+        raise
+    gateway_ready = gateway_result.get("gatewayEditorHttpStatus") == 200
+    direct_ready = direct["ready"]
+    decision = (
+        "both_paths_ready"
+        if direct_ready and gateway_ready
+        else "direct_ready_gateway_failed"
+        if direct_ready
+        else "direct_failed_gateway_ready"
+        if gateway_ready
+        else "both_paths_failed"
+    )
+    return {
+        "passed": direct_ready and gateway_ready,
+        "requestId": gateway_result["requestId"],
+        "sessionApiHttpStatus": gateway_result["sessionApiHttpStatus"],
+        "provider": gateway_result["provider"],
+        "directPreviewHttpStatus": direct["httpStatus"],
+        "directPreviewContentType": direct["contentType"],
+        "directPreviewReady": direct_ready,
+        "directPreviewReason": direct["reason"],
+        "gatewayEditorHttpStatus": gateway_result["gatewayEditorHttpStatus"],
+        "gatewayEditorContentType": gateway_result["gatewayEditorContentType"],
+        "gatewayEditorReady": gateway_ready,
+        "decision": decision,
+    }
 
 
 def run_probe(env_file: str) -> dict[str, Any]:
@@ -338,22 +479,5 @@ def run_probe(env_file: str) -> dict[str, Any]:
         "provider": "same-site-gateway",
         "gatewayEditorHttpStatus": status,
         "gatewayEditorContentType": content_type,
+        "gatewayEditorReady": True,
     }
-
-
-def main() -> int:
-    if len(sys.argv) != 2:
-        print("usage: openlabs_session_gateway_probe.py <private-env-file>")
-        return 2
-    try:
-        result = run_probe(sys.argv[1])
-    except ProbeFailure as error:
-        result = error.safe_result()
-    except Exception:
-        result = {"passed": False, "stage": "probe", "reason": "unexpected_error"}
-    print(json.dumps(result, separators=(",", ":")))
-    return 0 if result.get("passed") else 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
