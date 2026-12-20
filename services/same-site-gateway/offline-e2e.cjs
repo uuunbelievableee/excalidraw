@@ -461,6 +461,39 @@ const tlsUpgradeStatus = (options, ca) =>
     const gatewayCookiesForTests = await context.cookies(
       `https://editor.l1.test:${gatewayPort}`,
     );
+    const probeRequestId = "f".repeat(32);
+    const editorPageProbe = await tlsRequest(
+      {
+        hostname: "127.0.0.1",
+        port: gatewayPort,
+        servername: "editor.l1.test",
+        method: "GET",
+        path: "/",
+        headers: {
+          Host: gatewayHost,
+          Cookie: gatewayCookiesForTests
+            .map((item) => `${item.name}=${item.value}`)
+            .join("; "),
+          "X-Vscode-Session-Request-Id": probeRequestId,
+        },
+      },
+      null,
+      cert,
+    );
+    assert.equal(editorPageProbe.status, 200);
+    assert.match(editorPageProbe.body, /WORKBENCH_READY/);
+    const editorProbeDiagnostic = readFileSync(diagnosticFile, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line))
+      .find((event) => event.event === "editor_probe_response");
+    assert.deepEqual(editorProbeDiagnostic, {
+      service: "gateway",
+      event: "editor_probe_response",
+      requestId: probeRequestId,
+      httpStatus: 200,
+      reason: "upstream_response",
+    });
     const traversal = await tlsRequest(
       {
         hostname: "127.0.0.1",
@@ -616,6 +649,7 @@ const tlsUpgradeStatus = (options, ca) =>
         previewPathTraversalRejected: true,
         pinnedStopRevocation: true,
         correlatedLeaseDiagnostics: true,
+        programmaticGatewayPageProbe: true,
         nonSensitiveDaytonaPreviewShape: true,
         changedPreviewHostRejectedExactly: true,
         seededPreviewLeaseAccepted: true,

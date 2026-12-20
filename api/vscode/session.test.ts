@@ -5,6 +5,7 @@ import {
   VscodeSessionFailure,
   type VscodeSessionProvider,
 } from "./session-service.js";
+import { createGatewaySessionProvider } from "./gateway-provider.js";
 
 const futureExpiry = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
@@ -77,6 +78,51 @@ describe("mock VS Code session API", () => {
         previewUrl: "https://editor.example.test/",
       },
     });
+  });
+
+  it("returns the final HTTP 200 session response after a 204 lease registration", async () => {
+    const gatewayFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const leaseProvider: VscodeSessionProvider = {
+      open: vi.fn().mockResolvedValue({
+        provider: "openlabs",
+        previewUrl: "https://preview.example.test/p/fixed/?cap=fixture",
+        expiresAt: futureExpiry(),
+      }),
+      refresh: vi.fn().mockResolvedValue({
+        provider: "openlabs",
+        previewUrl: "https://preview.example.test/p/fixed/?cap=fixture",
+        expiresAt: futureExpiry(),
+      }),
+    };
+    const provider = createGatewaySessionProvider(
+      leaseProvider,
+      {
+        controlUrl: "https://editor.example.test/_control/lease",
+        publicUrl: "https://editor.example.test/",
+        controlToken: "fixture-control-secret-2026",
+        expectedSandboxCreatedAt: "2026-12-14T18:35:59.828644+00:00",
+      },
+      gatewayFetch,
+    );
+
+    const result = await handleVscodeSessionRequest(
+      "POST",
+      { action: "refresh" },
+      provider,
+      undefined,
+      { requestId: "c".repeat(32), trigger: "user_refresh" },
+    );
+
+    expect(result.statusCode).toBe(200);
+    expect(result.body).toMatchObject({
+      status: "ready",
+      provider: "same-site-gateway",
+      previewUrl: "https://editor.example.test/",
+    });
+    expect(gatewayFetch).toHaveBeenCalledOnce();
+    expect(JSON.stringify(result.body)).not.toContain("fixture");
   });
 
   it.each([

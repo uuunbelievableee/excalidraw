@@ -280,6 +280,15 @@ class DetachedWatchdogTests(unittest.TestCase):
                     "openlabs_experiment_controller._open_whiteboard_in_chrome",
                     return_value=False,
                 ),
+                patch(
+                    "openlabs_experiment_controller.run_probe",
+                    return_value={
+                        "passed": True,
+                        "requestId": "a" * 32,
+                        "sessionApiHttpStatus": 200,
+                        "gatewayEditorHttpStatus": 200,
+                    },
+                ),
                 patch("openlabs_experiment_controller._notify_operator"),
             ):
                 hostname, expiry, preview_url = _run_automatic_setup(
@@ -311,6 +320,73 @@ class DetachedWatchdogTests(unittest.TestCase):
             self.assertNotIn("capability", controller_result)
             self.assertNotIn("capability", env_file.read_text(encoding="utf-8"))
             self.assertNotIn("plk_TEST_FIXTURE", controller_result)
+
+    def test_programmatic_probe_failure_is_saved_before_browser_open(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from openlabs_experiment_controller import (
+            ProbeFailure,
+            _run_automatic_setup,
+        )
+
+        class Client:
+            state = "stopped"
+
+            def _call(self, method, path, payload=None):
+                if method == "GET":
+                    return {
+                        "sandbox": {"createdAt": EXPECTED, "state": self.state},
+                        "usage": {"usedSeconds": 10, "limitSeconds": 900},
+                    }
+                if path == "/sandbox":
+                    self.state = "started"
+                    return {}
+                if path == "/sandbox/preview":
+                    return {
+                        "url": "https://lease-17.preview.openlabs.live/?capability=fixture",
+                        "expiresAt": "2030-01-02T03:04:05Z",
+                    }
+                raise AssertionError("unexpected OpenLabs write")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            env_file = root / "local.env"
+            env_file.write_text(
+                "OPENLABS_PREVIEW_HOSTS=\nVSCODE_SESSION_ORIGIN=https://localhost:3000\n",
+                encoding="utf-8",
+            )
+            env_file.chmod(0o600)
+            state_dir = root / "runtime"
+            state_dir.mkdir(mode=0o700)
+            open_browser = Mock(return_value=True)
+            with (
+                patch("openlabs_experiment_controller._start_local_services"),
+                patch(
+                    "openlabs_experiment_controller.run_probe",
+                    side_effect=ProbeFailure(
+                        "session_api", "session_unavailable", 503, "b" * 32
+                    ),
+                ),
+                patch(
+                    "openlabs_experiment_controller._open_whiteboard_in_chrome",
+                    open_browser,
+                ),
+                patch("openlabs_experiment_controller._notify_operator"),
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError, "programmatic_session_gateway_probe_failed"
+                ):
+                    _run_automatic_setup(
+                        Client(), "plk_TEST_FIXTURE", str(env_file), state_dir
+                    )
+            result = json.loads(
+                (state_dir / "controller-result.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(result["failureStage"], "programmatic_session_api")
+            self.assertEqual(result["failureReason"], "session_unavailable")
+            self.assertEqual(result["failureHttpStatus"], 503)
+            self.assertEqual(result["requestId"], "b" * 32)
+            open_browser.assert_not_called()
+            self.assertNotIn("capability", json.dumps(result))
 
     def test_manual_stop_request_uses_same_single_stop_path(self):
         _, state, sim = self.run_scenario("manual-stop")

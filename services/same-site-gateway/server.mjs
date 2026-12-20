@@ -123,6 +123,36 @@ const logLeaseDiagnostic = (
   }
   console.warn(`OPENLABS_GATEWAY_DIAGNOSTIC ${line.trimEnd()}`);
 };
+const editorProbeId = (req) => {
+  const supplied = req.headers["x-vscode-session-request-id"];
+  return typeof supplied === "string" && /^[a-f0-9]{32}$/.test(supplied)
+    ? supplied
+    : undefined;
+};
+const logEditorProbe = (requestId, httpStatus, reason) => {
+  if (!requestId) return;
+  const line =
+    JSON.stringify({
+      service: "gateway",
+      event: "editor_probe_response",
+      requestId,
+      httpStatus,
+      reason,
+    }) + "\n";
+  if (DIAGNOSTIC_FILE) {
+    try {
+      if (statSync(DIAGNOSTIC_FILE).size < 64 * 1024) {
+        appendFileSync(DIAGNOSTIC_FILE, line, {
+          encoding: "utf8",
+          mode: 0o600,
+        });
+      }
+    } catch {
+      // Diagnostics never affect proxy access.
+    }
+  }
+  console.warn(`OPENLABS_GATEWAY_DIAGNOSTIC ${line.trimEnd()}`);
+};
 const secureEqual = (left, right) => {
   const a = Buffer.from(String(left));
   const b = Buffer.from(String(right));
@@ -284,6 +314,7 @@ const upstreamRequestHeaders = (req, target) => {
     "x-forwarded-host": PUBLIC_HOST,
     "x-forwarded-proto": "https",
   };
+  delete headers["x-vscode-session-request-id"];
   const filtered = (headers.cookie ?? "")
     .split(/;\s*/)
     .filter(
@@ -333,10 +364,12 @@ const proxyHeaders = (headers, req) => {
   return result;
 };
 const pipeHttp = (req, res) => {
+  const requestId = editorProbeId(req);
   let target;
   try {
     target = leaseTarget(req.url);
   } catch {
+    logEditorProbe(requestId, 503, "lease_unavailable");
     return send(res, 503, "Editor lease unavailable");
   }
   const outbound = httpsRequest(
@@ -348,12 +381,18 @@ const pipeHttp = (req, res) => {
     },
     (upstream) => {
       const headers = proxyHeaders(upstream.headers, req);
+      logEditorProbe(
+        requestId,
+        upstream.statusCode ?? 502,
+        "upstream_response",
+      );
       res.writeHead(upstream.statusCode ?? 502, headers);
       upstream.pipe(res);
     },
   );
   outbound.on("timeout", () => outbound.destroy());
   outbound.on("error", () => {
+    logEditorProbe(requestId, 502, "upstream_transport_error");
     if (!res.headersSent) send(res, 502, "Editor upstream unavailable");
     else res.destroy();
   });

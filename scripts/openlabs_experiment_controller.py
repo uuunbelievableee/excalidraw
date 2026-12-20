@@ -30,6 +30,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from openlabs_runtime import EXPECTED, OpenLabs
+from openlabs_session_gateway_probe import ProbeFailure, run_probe
 
 MAX_BUDGET_SECONDS = 900
 MIN_SHUTDOWN_RESERVE_SECONDS = 300
@@ -656,6 +657,11 @@ def _write_controller_result(
     expires_at: str | None = None,
     services_ready: bool | None = None,
     failure_stage: str | None = None,
+    failure_reason: str | None = None,
+    http_status: int | None = None,
+    request_id: str | None = None,
+    session_api_http_status: int | None = None,
+    gateway_editor_http_status: int | None = None,
 ) -> None:
     path = state_dir / "controller-result.json"
     try:
@@ -673,6 +679,16 @@ def _write_controller_result(
         record["servicesReady"] = services_ready
     if failure_stage is not None:
         record["failureStage"] = failure_stage
+    if failure_reason is not None and re.fullmatch(r"[a-z0-9_]{1,64}", failure_reason):
+        record["failureReason"] = failure_reason
+    if isinstance(http_status, int) and 100 <= http_status <= 599:
+        record["failureHttpStatus"] = http_status
+    if request_id is not None and re.fullmatch(r"[a-f0-9]{32}", request_id):
+        record["requestId"] = request_id
+    if isinstance(session_api_http_status, int):
+        record["sessionApiHttpStatus"] = session_api_http_status
+    if isinstance(gateway_editor_http_status, int):
+        record["gatewayEditorHttpStatus"] = gateway_editor_http_status
     _write_private_json(path, record)
 
 
@@ -1318,16 +1334,47 @@ def _run_automatic_setup(
         expires_at=expires_at,
         services_ready=True,
     )
-    board_url = _load_env_file(env_file)["VSCODE_SESSION_ORIGIN"]
-    board_opened = _open_whiteboard_in_chrome(board_url)
-    instruction = (
-        "Click Vs in the whiteboard, complete local access and editor sign-in, "
-        "then create and run hello.py. The controller will stop automatically "
-        "at minute 10."
+    try:
+        probe_result = run_probe(env_file)
+    except ProbeFailure as error:
+        _write_controller_result(
+            state_dir,
+            "failed",
+            failure_stage=f"programmatic_{error.stage}",
+            failure_reason=error.reason,
+            http_status=error.http_status,
+            request_id=error.request_id,
+        )
+        raise RuntimeError("programmatic_session_gateway_probe_failed") from error
+    except Exception:
+        _write_controller_result(
+            state_dir,
+            "failed",
+            failure_stage="programmatic_probe",
+            failure_reason="unexpected_error",
+        )
+        raise RuntimeError("programmatic_session_gateway_probe_failed")
+    _write_controller_result(
+        state_dir,
+        "programmatic_probe_passed",
+        session_api_http_status=probe_result["sessionApiHttpStatus"],
+        gateway_editor_http_status=probe_result["gatewayEditorHttpStatus"],
+        request_id=probe_result["requestId"],
     )
-    if not board_opened:
-        instruction = f"Open {board_url} in Chrome. " + instruction
-    _notify_operator("AI Builder L1: manual acceptance", instruction)
+    print(
+        "PROGRAMMATIC_PROBE_PASSED: "
+        + json.dumps(
+            {
+                "requestId": probe_result["requestId"],
+                "sessionApiHttpStatus": probe_result["sessionApiHttpStatus"],
+                "gatewayEditorHttpStatus": probe_result[
+                    "gatewayEditorHttpStatus"
+                ],
+            },
+            separators=(",", ":"),
+        )
+    )
+    _request_watchdog_stop(state_dir)
     return hostname, expires_at, initial_preview_url
 
 

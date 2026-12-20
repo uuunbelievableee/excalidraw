@@ -7,10 +7,7 @@ import {
   createSessionRequestContext,
   handleVscodeSessionRequest,
 } from "./session-service.js";
-import type {
-  SessionFailureEvent,
-  SessionFailureStage,
-} from "./session-service.js";
+import type { SessionFailureStage } from "./session-service.js";
 import { getVscodeSessionProvider } from "./provider.js";
 
 type ApiRequest = {
@@ -28,8 +25,16 @@ type ApiResponse = {
 };
 
 const logSessionDiagnostic = (
-  event: "request" | "failure",
-  details: Partial<SessionFailureEvent> & { stage?: SessionFailureStage },
+  event: "request" | "failure" | "response",
+  details: {
+    requestId?: string;
+    action?: "open" | "refresh";
+    trigger?: string;
+    stage?: SessionFailureStage;
+    reason?: string;
+    httpStatus?: number;
+    provider?: string;
+  },
 ) => {
   // Fixed allowlisted fields only: never log headers, exceptions, URLs, or
   // credential/lease data.
@@ -46,6 +51,12 @@ const logSessionDiagnostic = (
               stage: details.stage,
               reason: details.reason,
               httpStatus: details.httpStatus,
+            }
+          : event === "response"
+          ? {
+              httpStatus: details.httpStatus,
+              reason: details.reason,
+              provider: details.provider,
             }
           : {}),
       }),
@@ -168,6 +179,23 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     (event) => logSessionDiagnostic("failure", event),
     requestContext,
   );
+
+  const resultBody = result.body;
+  logSessionDiagnostic("response", {
+    requestId: requestContext.requestId,
+    action:
+      req.body &&
+      typeof req.body === "object" &&
+      !Array.isArray(req.body) &&
+      ((req.body as { action?: unknown }).action === "open" ||
+        (req.body as { action?: unknown }).action === "refresh")
+        ? (req.body as { action: "open" | "refresh" }).action
+        : undefined,
+    trigger: requestContext.trigger,
+    httpStatus: result.statusCode,
+    reason: "error" in resultBody ? resultBody.error : undefined,
+    provider: "provider" in resultBody ? resultBody.provider : undefined,
+  });
 
   if (result.statusCode === 405) {
     res.setHeader("Allow", "POST");

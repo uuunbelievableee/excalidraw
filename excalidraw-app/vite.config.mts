@@ -68,6 +68,15 @@ const vscodeSessionApiPlugin = (
           stage: SessionFailureEvent["stage"];
           reason?: SessionFailureEvent["reason"];
           httpStatus?: number;
+        }
+      | {
+          event: "response";
+          requestId: string;
+          action?: "open" | "refresh";
+          trigger?: SessionFailureEvent["trigger"];
+          httpStatus: number;
+          provider?: string;
+          reason?: string;
         },
   ) => {
     const details = {
@@ -81,6 +90,12 @@ const vscodeSessionApiPlugin = (
             stage: event.stage,
             reason: event.reason,
             httpStatus: event.httpStatus,
+          }
+        : event.event === "response"
+        ? {
+            httpStatus: event.httpStatus,
+            provider: event.provider,
+            reason: event.reason,
           }
         : {}),
     };
@@ -311,6 +326,23 @@ const vscodeSessionApiPlugin = (
             reportFailure,
             context,
           );
+          writeDiagnostic({
+            event: "response",
+            requestId: context.requestId,
+            trigger: context.trigger,
+            action:
+              body &&
+              typeof body === "object" &&
+              !Array.isArray(body) &&
+              ((body as { action?: unknown }).action === "open" ||
+                (body as { action?: unknown }).action === "refresh")
+                ? (body as { action: "open" | "refresh" }).action
+                : undefined,
+            httpStatus: result.statusCode,
+            provider:
+              "provider" in result.body ? result.body.provider : undefined,
+            reason: "error" in result.body ? result.body.error : undefined,
+          });
           respond(result.statusCode, result.body);
         });
         req.on("error", () => {
