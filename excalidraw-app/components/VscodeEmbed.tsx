@@ -7,11 +7,56 @@ type SessionTrigger =
   | "user_refresh"
   | "lease_timer";
 
-const inFlightRequests = new Map<string, Promise<Response>>();
+type SessionResult = Readonly<{
+  status: number;
+  ok: boolean;
+  data: unknown;
+  parseFailed: boolean;
+}>;
+type SessionRequest = { requestId: string; result: Promise<SessionResult> };
+type VscodeEmbedEvent =
+  | "session_rejected"
+  | "request_failed"
+  | "request_cancelled"
+  | "component_remounted"
+  | "iframe_rendered"
+  | "render_failed";
+type VscodeEmbedReason =
+  | "access_required"
+  | "response_parse_failed"
+  | "http_failure"
+  | "response_structure_invalid"
+  | "preview_url_rejected"
+  | "preview_url_origin_mismatch"
+  | "preview_url_invalid"
+  | "expiration_invalid"
+  | "preview_expired"
+  | "invalid_endpoint"
+  | "request_failed"
+  | "iframe_render_failed";
+const inFlightRequests = new Map<string, SessionRequest>();
 const failedMountRefreshes = new Map<
   string,
-  { at: number; accessRequired: boolean }
+  { at: number; accessRequired: boolean; requestId: string }
 >();
+
+const logVscodeEmbedDiagnostic = (
+  requestId: string,
+  event: VscodeEmbedEvent,
+  reason?: VscodeEmbedReason,
+  httpStatus?: number,
+) => {
+  console.warn(
+    "VSCODE_EMBED_DIAGNOSTIC " +
+      JSON.stringify({
+        service: "vscode_embed",
+        requestId,
+        event,
+        ...(reason ? { reason } : {}),
+        ...(httpStatus ? { httpStatus } : {}),
+      }),
+  );
+};
 
 export const requestVscodeSessionOnce = (
   ownerWindow: Window,
@@ -19,24 +64,40 @@ export const requestVscodeSessionOnce = (
   elementId: string,
   action: SessionAction,
   trigger: SessionTrigger,
+  requestId = ownerWindow.crypto.randomUUID().replaceAll("-", ""),
 ) => {
   const key = JSON.stringify([endpoint, elementId, action, trigger]);
   const existing = inFlightRequests.get(key);
   if (existing) return existing;
 
-  const requestId = ownerWindow.crypto.randomUUID().replaceAll("-", "");
-  const request = ownerWindow.fetch(endpoint, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Vscode-Session-Request-Id": requestId,
-      "X-Vscode-Session-Trigger": trigger,
-    },
-    body: JSON.stringify({ action }),
-  });
+  const result = ownerWindow
+    .fetch(endpoint, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Vscode-Session-Request-Id": requestId,
+        "X-Vscode-Session-Trigger": trigger,
+      },
+      body: JSON.stringify({ action }),
+    })
+    .then(async (response): Promise<SessionResult> => {
+      // The body is a single-use stream. Parse once before sharing with effects
+      // that can be cleaned up and mounted again while this request is pending.
+      let data: unknown;
+      let parseFailed = false;
+      if (response.status !== 401) {
+        try {
+          data = await response.json();
+        } catch {
+          parseFailed = true;
+        }
+      }
+      return { status: response.status, ok: response.ok, data, parseFailed };
+    });
+  const request = { requestId, result };
   inFlightRequests.set(key, request);
-  void request.then(
+  void result.then(
     () => {
       if (inFlightRequests.get(key) === request) inFlightRequests.delete(key);
     },
@@ -75,7 +136,7 @@ const resolvePreviewUrl = (
   ownerWindow: Window,
   previewUrl: string,
   provider: SessionResponse["provider"],
-): string | null => {
+): { url: string | null; reason?: VscodeEmbedReason } => {
   try {
     const url = ownerWindow.document.createElement("a");
     url.href = previewUrl;
@@ -97,12 +158,18 @@ const resolvePreviewUrl = (
       url.username ||
       url.password
     ) {
-      return null;
+      return {
+        url: null,
+        reason:
+          url.username || url.password
+            ? "preview_url_rejected"
+            : "preview_url_origin_mismatch",
+      };
     }
 
-    return url.href;
+    return { url: url.href };
   } catch {
-    return null;
+    return { url: null, reason: "preview_url_invalid" };
   }
 };
 
@@ -114,6 +181,7 @@ export const VscodeEmbed = ({
   sessionEndpoint: string;
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
+  const lastRequestId = useRef<string | null>(null);
   // Keep the preview capability in runtime state; the scene stores sessionEndpoint.
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [message, setMessage] = useState("正在连接 VS Code 服务…");
@@ -134,6 +202,9 @@ export const VscodeEmbed = ({
 
     let cancelled = false;
     let refreshTimer: number | undefined;
+    let activeRequestId = ownerWindow.crypto.randomUUID().replaceAll("-", "");
+    let activeRequestPending = false;
+    let activeHttpStatus: number | undefined;
 
     const requestSession = async (
       action: SessionAction,
@@ -148,6 +219,10 @@ export const VscodeEmbed = ({
         mountFailureAt !== undefined &&
         Date.now() - mountFailureAt.at < 10_000
       ) {
+        logVscodeEmbedDiagnostic(
+          mountFailureAt.requestId,
+          "component_remounted",
+        );
         if (mountFailureAt.accessRequired) {
           setAccessRequired(true);
           setMessage("请先授权编辑器访问。");
@@ -164,55 +239,82 @@ export const VscodeEmbed = ({
           throw new Error("invalid_endpoint");
         }
 
-        const response = await requestVscodeSessionOnce(
+        const request = requestVscodeSessionOnce(
           ownerWindow,
           endpoint.href,
           elementId,
           action,
           trigger,
+          activeRequestId,
         );
+        activeRequestId = request.requestId;
+        lastRequestId.current = request.requestId;
+        activeRequestPending = true;
+        const response = await request.result;
+        activeHttpStatus = response.status;
+        activeRequestPending = false;
+        if (cancelled) {
+          logVscodeEmbedDiagnostic(request.requestId, "request_cancelled");
+          return;
+        }
         if (response.status === 401 && !cancelled) {
           if (action === "refresh" && trigger === "component_mount") {
             failedMountRefreshes.set(elementId, {
               at: Date.now(),
               accessRequired: true,
+              requestId: request.requestId,
             });
           }
+          logVscodeEmbedDiagnostic(
+            request.requestId,
+            "session_rejected",
+            "access_required",
+            response.status,
+          );
           setPreviewUrl(null);
           setAccessRequired(true);
           setMessage("请先授权编辑器访问。");
           return;
         }
-        const data: unknown = await response.json();
+        const data = response.data;
+        if (response.parseFailed) {
+          throw new Error("response_parse_failed");
+        }
 
-        if (!response.ok || !isSessionResponse(data)) {
+        if (!response.ok) {
           if (response.status === 503 && action === "refresh" && !cancelled) {
             setCanOpen(true);
           }
-          throw new Error("session_unavailable");
+          throw new Error("http_failure");
+        }
+        if (!isSessionResponse(data)) {
+          throw new Error("response_structure_invalid");
         }
 
         failedMountRefreshes.delete(elementId);
 
-        const resolvedUrl = resolvePreviewUrl(
+        const resolvedPreview = resolvePreviewUrl(
           ownerWindow,
           data.previewUrl,
           data.provider,
         );
         const expiresAt = Date.parse(data.expiresAt);
-        if (
-          !resolvedUrl ||
-          !Number.isFinite(expiresAt) ||
-          expiresAt <= Date.now()
-        ) {
-          throw new Error("invalid_session");
+        if (!resolvedPreview.url) {
+          throw new Error(resolvedPreview.reason || "preview_url_invalid");
+        }
+        if (!Number.isFinite(expiresAt)) {
+          throw new Error("expiration_invalid");
+        }
+        if (expiresAt <= Date.now()) {
+          throw new Error("preview_expired");
         }
 
         if (cancelled) {
+          logVscodeEmbedDiagnostic(request.requestId, "request_cancelled");
           return;
         }
 
-        setPreviewUrl(resolvedUrl);
+        setPreviewUrl(resolvedPreview.url);
         setMessage(
           data.provider === "mock"
             ? "模拟服务已连接；未启动云端编辑器。"
@@ -232,11 +334,38 @@ export const VscodeEmbed = ({
           () => void requestSession("refresh", "lease_timer"),
           refreshIn,
         );
-      } catch {
-        if (action === "refresh" && trigger === "component_mount") {
+      } catch (error) {
+        const reason =
+          error instanceof Error ? error.message : "request_failed";
+        const diagnosticReason: VscodeEmbedReason =
+          reason === "response_parse_failed" ||
+          reason === "http_failure" ||
+          reason === "response_structure_invalid" ||
+          reason === "preview_url_rejected" ||
+          reason === "preview_url_origin_mismatch" ||
+          reason === "preview_url_invalid" ||
+          reason === "expiration_invalid" ||
+          reason === "preview_expired" ||
+          reason === "invalid_endpoint"
+            ? reason
+            : "request_failed";
+        if (activeRequestId) {
+          logVscodeEmbedDiagnostic(
+            activeRequestId,
+            cancelled ? "request_cancelled" : "request_failed",
+            diagnosticReason,
+            activeHttpStatus,
+          );
+        }
+        if (
+          !cancelled &&
+          action === "refresh" &&
+          trigger === "component_mount"
+        ) {
           failedMountRefreshes.set(elementId, {
             at: Date.now(),
             accessRequired: false,
+            requestId: activeRequestId,
           });
         }
         if (!cancelled) {
@@ -253,11 +382,33 @@ export const VscodeEmbed = ({
 
     return () => {
       cancelled = true;
+      if (activeRequestId && activeRequestPending) {
+        logVscodeEmbedDiagnostic(activeRequestId, "request_cancelled");
+      }
       if (refreshTimer !== undefined) {
         ownerWindow.clearTimeout(refreshTimer);
       }
     };
   }, [attempt, elementId, sessionEndpoint]);
+
+  useEffect(() => {
+    if (!previewUrl) return;
+    const requestId = lastRequestId.current;
+    if (!requestId) return;
+    if (
+      !rootRef.current?.querySelector(
+        "iframe[data-testid='vscode-preview-iframe']",
+      )
+    ) {
+      logVscodeEmbedDiagnostic(
+        requestId,
+        "render_failed",
+        "iframe_render_failed",
+      );
+      return;
+    }
+    logVscodeEmbedDiagnostic(requestId, "iframe_rendered");
+  }, [previewUrl]);
 
   return (
     <div
@@ -280,6 +431,15 @@ export const VscodeEmbed = ({
           referrerPolicy="no-referrer"
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation allow-downloads"
           allow="clipboard-read; clipboard-write"
+          onError={() => {
+            if (lastRequestId.current) {
+              logVscodeEmbedDiagnostic(
+                lastRequestId.current,
+                "render_failed",
+                "iframe_render_failed",
+              );
+            }
+          }}
           style={{ width: "100%", height: "100%", border: 0 }}
         />
       ) : (
