@@ -41,7 +41,7 @@ const openLabsEnvironment = {
 
 describe("OpenLabs session provider (offline)", () => {
   it.each(["open", "refresh"] as const)(
-    "reuses the controller-validated preview once for the first %s lease",
+    "reuses the controller-validated preview through consecutive %s refreshes",
     async (action) => {
       const seededPreview = {
         url: "https://seeded.preview.openlabs.example/?capability=seeded-fixture",
@@ -67,17 +67,49 @@ describe("OpenLabs session provider (offline)", () => {
       await expect(provider[action]()).resolves.toMatchObject({
         previewUrl: seededPreview.url,
       });
-      expect(client.createCodeServerPreview).not.toHaveBeenCalled();
-
       await expect(provider.refresh()).resolves.toMatchObject({
-        previewUrl:
-          "https://rotated.preview.openlabs.example/?capability=new-fixture",
+        previewUrl: seededPreview.url,
       });
-      expect(client.createCodeServerPreview).toHaveBeenCalledOnce();
+      await expect(provider.refresh()).resolves.toMatchObject({
+        previewUrl: seededPreview.url,
+      });
+      expect(client.createCodeServerPreview).not.toHaveBeenCalled();
     },
   );
 
-  it("passes the one-use validated preview through to the exact-host gateway lease", async () => {
+  it("reuses one validated preview for concurrent refreshes", async () => {
+    const seededPreview = {
+      url: "https://seeded.preview.openlabs.example/?capability=seeded-fixture",
+      port: 8080 as const,
+      expiresAt: futureExpiry(),
+    };
+    const client = createClient({
+      createCodeServerPreview: vi.fn().mockResolvedValue({
+        url: "https://rotated.preview.openlabs.example/?capability=new-fixture",
+        port: 8080,
+        expiresAt: futureExpiry(),
+      }),
+    });
+    const provider = createOpenLabsSessionProvider(
+      client,
+      sandboxCreatedAt,
+      true,
+      false,
+      "password",
+      seededPreview,
+    );
+
+    const [first, second] = await Promise.all([
+      provider.refresh(),
+      provider.refresh(),
+    ]);
+
+    expect(first.previewUrl).toBe(seededPreview.url);
+    expect(second.previewUrl).toBe(seededPreview.url);
+    expect(client.createCodeServerPreview).not.toHaveBeenCalled();
+  });
+
+  it("passes the cached validated preview through consecutive exact-host gateway leases", async () => {
     const seededPreview = {
       url: "https://seeded.preview.openlabs.example/?capability=seeded-fixture",
       port: 8080 as const,
@@ -115,13 +147,25 @@ describe("OpenLabs session provider (offline)", () => {
       previewUrl: "https://editor.l1.test/",
       expiresAt: seededPreview.expiresAt,
     });
+    await expect(provider.refresh()).resolves.toMatchObject({
+      provider: "same-site-gateway",
+      previewUrl: "https://editor.l1.test/",
+      expiresAt: seededPreview.expiresAt,
+    });
     expect(calls.map(({ url }) => url)).toEqual([
       "https://openlabs.live/api/builder-sandbox/v1/sandbox",
       "https://editor.l1.test/_control/lease",
+      "https://openlabs.live/api/builder-sandbox/v1/sandbox",
+      "https://editor.l1.test/_control/lease",
     ]);
-    expect(JSON.parse(calls[1].body ?? "{}").previewUrl).toBe(
-      seededPreview.url,
-    );
+    expect(
+      calls.filter(({ url }) => url.endsWith("/_control/lease")),
+    ).toHaveLength(2);
+    for (const call of calls.filter(({ url }) =>
+      url.endsWith("/_control/lease"),
+    )) {
+      expect(JSON.parse(call.body ?? "{}").previewUrl).toBe(seededPreview.url);
+    }
   });
 
   it("labels Provider and preview-signing failures without preserving details", async () => {
@@ -438,15 +482,20 @@ describe("OpenLabs session provider (offline)", () => {
     vi.useRealTimers();
   });
 
-  it("refreshes the fixed preview using only GET status and POST preview", async () => {
+  it("signs one preview and reuses it for consecutive refreshes while valid", async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json(startedSandbox))
-      .mockResolvedValueOnce(Response.json(previewResponse()));
+      .mockResolvedValueOnce(Response.json(previewResponse()))
+      .mockResolvedValueOnce(Response.json(startedSandbox));
+    const provider = getVscodeSessionProvider(openLabsEnvironment, fetchImpl);
 
-    await expect(
-      getVscodeSessionProvider(openLabsEnvironment, fetchImpl).refresh(),
-    ).resolves.toMatchObject({ provider: "openlabs" });
+    await expect(provider.refresh()).resolves.toMatchObject({
+      provider: "openlabs",
+    });
+    await expect(provider.refresh()).resolves.toMatchObject({
+      provider: "openlabs",
+    });
     expect(
       fetchImpl.mock.calls.map(([url, init]) => [
         new URL(String(url)).pathname,
@@ -456,6 +505,7 @@ describe("OpenLabs session provider (offline)", () => {
     ).toEqual([
       ["/api/builder-sandbox/v1/sandbox", "GET", undefined],
       ["/api/builder-sandbox/v1/sandbox/preview", "POST", '{"port":8080}'],
+      ["/api/builder-sandbox/v1/sandbox", "GET", undefined],
     ]);
   });
 

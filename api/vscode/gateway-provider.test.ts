@@ -184,11 +184,17 @@ describe("same-site gateway provider", () => {
 
   it("adapts the pinned OpenLabs provider for open and refresh without exposing the lease", async () => {
     const sandboxCreatedAt = "2026-12-14T18:35:59.828644+00:00";
+    const allowedPreviewHost = new URL(lease.previewUrl).hostname;
     const calls: Array<{ url: string; init?: RequestInit }> = [];
+    let previewSignings = 0;
     const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
       calls.push({ url, init });
       if (url === "https://editor.example.test/_control/lease") {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (new URL(body.previewUrl).hostname !== allowedPreviewHost) {
+          return new Response("Invalid lease", { status: 400 });
+        }
         return new Response(null, { status: 204 });
       }
       if (url.endsWith("/sandbox")) {
@@ -200,8 +206,12 @@ describe("same-site gateway provider", () => {
         return Response.json({ pid: 123, exitCode: 0 });
       }
       if (url.endsWith("/sandbox/preview")) {
+        previewSignings += 1;
         return Response.json({
-          url: lease.previewUrl,
+          url:
+            previewSignings === 1
+              ? lease.previewUrl
+              : "https://8080-rotated.daytonaproxy01.net/?cap=rotated-fixture",
           port: 8080,
           expiresAt: new Date(Date.now() + 60_000).toISOString(),
         });
@@ -230,32 +240,110 @@ describe("same-site gateway provider", () => {
       previewUrl: "https://editor.example.test/",
     });
     expect(JSON.stringify(opened)).not.toContain("daytonaproxy01.net");
-    const controlCalls = calls.filter(
+    const openControlCalls = calls.filter(
       (call) => call.url === "https://editor.example.test/_control/lease",
     );
-    expect(controlCalls).toHaveLength(1);
-    expect(JSON.parse(String(controlCalls[0].init?.body))).toMatchObject({
+    expect(openControlCalls).toHaveLength(1);
+    expect(JSON.parse(String(openControlCalls[0].init?.body))).toMatchObject({
       action: "open",
       sandboxCreatedAt,
       previewUrl: lease.previewUrl,
       port: 8080,
     });
 
-    calls.length = 0;
-    const refreshed = await provider.refresh();
-    expect(refreshed.provider).toBe("same-site-gateway");
-    expect(calls.some((call) => call.url.endsWith("/sandbox/exec"))).toBe(
-      false,
+    const afterOpenCallCount = calls.length;
+    await expect(provider.refresh()).resolves.toMatchObject({
+      provider: "same-site-gateway",
+    });
+    await expect(provider.refresh()).resolves.toMatchObject({
+      provider: "same-site-gateway",
+    });
+    const refreshCalls = calls.slice(afterOpenCallCount);
+    expect(
+      refreshCalls.some((call) => call.url.endsWith("/sandbox/exec")),
+    ).toBe(false);
+    const refreshControlCalls = refreshCalls.filter(
+      (call) => call.url === "https://editor.example.test/_control/lease",
+    );
+    expect(refreshControlCalls).toHaveLength(2);
+    for (const call of refreshControlCalls) {
+      const body = JSON.parse(String(call.init?.body));
+      expect(body.action).toBe("refresh");
+      expect(body.previewUrl).toBe(lease.previewUrl);
+      expect(new URL(body.previewUrl).hostname).toBe(allowedPreviewHost);
+    }
+    expect(previewSignings).toBe(1);
+  });
+
+  it("uses one exact allowlisted preview for concurrent refreshes", async () => {
+    const sandboxCreatedAt = "2026-12-14T18:35:59.828644+00:00";
+    const seededPreview = {
+      url: lease.previewUrl,
+      port: 8080,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    };
+    const allowedPreviewHost = new URL(seededPreview.url).hostname;
+    const registeredLeases: Record<string, unknown>[] = [];
+    const calls: string[] = [];
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      calls.push(url);
+      if (url === "https://editor.example.test/_control/lease") {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        registeredLeases.push(body);
+        return new URL(String(body.previewUrl)).hostname === allowedPreviewHost
+          ? new Response(null, { status: 204 })
+          : new Response("Invalid lease", { status: 400 });
+      }
+      if (url.endsWith("/sandbox")) {
+        return Response.json({
+          sandbox: { state: "started", createdAt: sandboxCreatedAt },
+        });
+      }
+      if (url.endsWith("/sandbox/preview")) {
+        return Response.json({
+          ...seededPreview,
+          url: "https://8080-rotated.daytonaproxy01.net/?cap=rotated-fixture",
+        });
+      }
+      throw new Error("unexpected fixture request");
+    });
+    const provider = getVscodeSessionProvider(
+      {
+        VSCODE_SESSION_PROVIDER: "openlabs-gateway",
+        OPENLABS_TOKEN: "plk_SYNTHETIC_ONLY",
+        OPENLABS_EXPECTED_SANDBOX_CREATED_AT: sandboxCreatedAt,
+        OPENLABS_SANDBOX_LIFECYCLE_ENABLED: "true",
+        OPENLABS_CODE_SERVER_AUTH_ENABLED: "true",
+        OPENLABS_CODE_SERVER_AUTH_MODE: "password",
+        OPENLABS_INITIAL_PREVIEW_URL: seededPreview.url,
+        OPENLABS_INITIAL_PREVIEW_EXPIRES_AT: seededPreview.expiresAt,
+        VSCODE_GATEWAY_PUBLIC_URL: "https://editor.example.test/",
+        VSCODE_GATEWAY_CONTROL_URL:
+          "https://editor.example.test/_control/lease",
+        VSCODE_GATEWAY_CONTROL_TOKEN: "synthetic-gateway-control-token",
+      },
+      fetchImpl,
+    );
+
+    const [first, second] = await Promise.all([
+      provider.refresh(),
+      provider.refresh(),
+    ]);
+
+    expect(first.previewUrl).toBe("https://editor.example.test/");
+    expect(second.previewUrl).toBe("https://editor.example.test/");
+    expect(registeredLeases).toHaveLength(2);
+    expect(registeredLeases.map((entry) => entry.previewUrl)).toEqual([
+      seededPreview.url,
+      seededPreview.url,
+    ]);
+    expect(registeredLeases.every((entry) => entry.action === "refresh")).toBe(
+      true,
     );
     expect(
-      JSON.parse(
-        String(
-          calls.find(
-            (call) => call.url === "https://editor.example.test/_control/lease",
-          )?.init?.body,
-        ),
-      ).action,
-    ).toBe("refresh");
+      calls.filter((url) => url.endsWith("/sandbox/preview")),
+    ).toHaveLength(0);
   });
 
   it.each(["open", "refresh"] as const)(

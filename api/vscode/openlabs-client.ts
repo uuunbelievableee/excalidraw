@@ -1,4 +1,4 @@
-import { VscodeSessionFailure } from "./session-service.js";
+import { VscodeSessionFailure, type VscodeSession } from "./session-service.js";
 
 const OPENLABS_API_BASE = "https://openlabs.live/api/builder-sandbox/v1";
 const MAX_RESPONSE_BYTES = 64 * 1024;
@@ -355,31 +355,68 @@ export const createOpenLabsSessionProvider = (
   authMode: OpenLabsCodeServerAuthMode = "password",
   initialPreview?: OpenLabsPreview,
 ): import("./session-service").VscodeSessionProvider => {
-  let nextPreview = initialPreview;
-  const issuePreview = async () => {
-    try {
-      const preview = nextPreview ?? (await client.createCodeServerPreview());
-      nextPreview = undefined;
-      const expiresAt =
-        typeof preview.expiresAt === "string"
-          ? Date.parse(preview.expiresAt)
-          : NaN;
-      if (
-        preview.port !== 8080 ||
-        !isSafePreviewUrl(preview.url) ||
-        !Number.isFinite(expiresAt) ||
-        expiresAt <= Date.now()
-      ) {
-        throw new Error("invalid_preview");
-      }
+  let cachedPreview = initialPreview;
+  let previewRequest: Promise<VscodeSession> | null = null;
 
-      return {
-        provider: "openlabs" as const,
-        previewUrl: preview.url,
-        expiresAt: new Date(expiresAt).toISOString(),
-      };
-    } catch {
-      throw new VscodeSessionFailure("preview_signing");
+  const asSession = (preview: unknown) => {
+    if (!isRecord(preview)) {
+      throw new Error("invalid_preview");
+    }
+    const previewUrl = preview.url;
+    const expiresAt =
+      typeof preview.expiresAt === "string"
+        ? Date.parse(preview.expiresAt)
+        : NaN;
+    if (
+      preview.port !== 8080 ||
+      !isSafePreviewUrl(previewUrl) ||
+      !Number.isFinite(expiresAt) ||
+      expiresAt <= Date.now()
+    ) {
+      throw new Error("invalid_preview");
+    }
+
+    return {
+      provider: "openlabs" as const,
+      previewUrl,
+      expiresAt: new Date(expiresAt).toISOString(),
+    };
+  };
+
+  const issuePreview = async () => {
+    if (cachedPreview && Date.parse(cachedPreview.expiresAt) > Date.now()) {
+      try {
+        return asSession(cachedPreview);
+      } catch {
+        cachedPreview = undefined;
+        throw new VscodeSessionFailure("preview_signing");
+      }
+    }
+    if (previewRequest) {
+      return previewRequest;
+    }
+
+    const request = (async () => {
+      try {
+        const preview = await client.createCodeServerPreview();
+        const session = asSession(preview);
+        cachedPreview = {
+          url: session.previewUrl,
+          port: 8080,
+          expiresAt: session.expiresAt,
+        };
+        return session;
+      } catch {
+        throw new VscodeSessionFailure("preview_signing");
+      }
+    })();
+    previewRequest = request;
+    try {
+      return await request;
+    } finally {
+      if (previewRequest === request) {
+        previewRequest = null;
+      }
     }
   };
 
