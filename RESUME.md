@@ -56,3 +56,5 @@
 本地分区 Cookie 定向验证已结束：使用真实 code-server 4.146.0，跨站 iframe 密码登录与工作台双向 WS 帧已观察，匿名及错误 Origin 被拒绝，未取消密码。原始自动判定仍 false（未独立捕获工作台 101）；仅使用 localhost Secure-cookie 例外，尚未证明官方公网 HTTPS 兼容性或全部来源边界，不据此部署。见[局部可行性记录](milestones/l1-course-native-zero-cost/partitioned-cookie-real-local/README.md)。测试服务均结束，无云端实验。
 
 最新云端内部代理实验（基线 9700f057）已结束：原 8080 密码编辑器内部检查通过；8092 官方 HTTPS 首请求触发实验代理自身 host_mismatch，返回 403，未进入 Cookie/登录/WS 或 Vercel 集成。实验代理已清理，独立看门狗单次 STOP、最终 GET 确认 stopped，剩余 8866 秒。未放宽 Host 校验、未修改原安全配置，不自动重试。见[真实失败证据](milestones/l1-course-native-zero-cost/internal-proxy-run-20261221T185548Z/README.md)。
+
+最新五分钟映射实验已完成：单次官方 HTTPS GET 与随机请求 ID 对应日志证明，入站 Host 为 loopback 类、显式端口 8092，公网预期为 HTTPS/443；单项 X-Forwarded-Host 与公网预期精确匹配。需要区分内部 authority 与公网 authority，但转发头可信边界尚未验证，本轮未放宽校验。代理已清理，单次 STOP + GET 确认 stopped，剩余 8844 秒，使用增加 22 秒。见[映射证据](milestones/l1-course-native-zero-cost/host-mapping-20261221T204517Z/README.md)。不自动重试；后续最小工作为经授权的安全映射适配，不以等待课程回复作为本项修复前置条件。

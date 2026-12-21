@@ -1,0 +1,151 @@
+{
+  "execution": {
+    "fixedIdentity": "2026-12-14T18:35:59.828644+00:00",
+    "budgetSeconds": 300,
+    "reserveSeconds": 180,
+    "codeServerAuthChanged": false,
+    "previewConfigChanged": false,
+    "phase": "finished",
+    "initialGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 1934,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8866
+    },
+    "watchdogReady": true,
+    "watchdogPid": 15911,
+    "runtimeDirectory": "/private/tmp/ai-builder-openlabs-watchdog-80580ffed806159f",
+    "startedAt": "2026-12-21T20:45:17.423232+00:00",
+    "runningGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "started",
+      "usedSeconds": 1935,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8865
+    },
+    "previewExpiresAt": "2026-12-21T21:45:27.471Z",
+    "proxyPort": 8092,
+    "proxySourceSHA256": "30ac81b2d4ed0d53836066804e2de45a0e59005377b6233cc13f25a9b1c3871a",
+    "proxyPid": 187,
+    "mappingRequestId": "b4550f923012f35cd3048ee2a0957f02",
+    "mappingHttpStatus": 403,
+    "hostMappingDiagnostics": [
+      {
+        "event": "host_mapping",
+        "incoming": {
+          "present": true,
+          "valid": true,
+          "exactExpected": false,
+          "hostnameMatchesExpected": false,
+          "explicitPort": 8092,
+          "explicitPortMatchesExpected": false,
+          "matchesLoopbackLiteral": true,
+          "portMatchesListener": true
+        },
+        "expected": {
+          "present": true,
+          "https": true,
+          "effectivePort": 443
+        },
+        "listenerPort": 8092,
+        "forwardedHost": {
+          "present": true,
+          "valid": true,
+          "count": 1,
+          "first": {
+            "present": true,
+            "valid": true,
+            "exactExpected": true,
+            "hostnameMatchesExpected": true,
+            "explicitPort": null,
+            "explicitPortMatchesExpected": true,
+            "matchesLoopbackLiteral": false,
+            "portMatchesListener": false
+          },
+          "last": {
+            "present": true,
+            "valid": true,
+            "exactExpected": true,
+            "hostnameMatchesExpected": true,
+            "explicitPort": null,
+            "explicitPortMatchesExpected": true,
+            "matchesLoopbackLiteral": false,
+            "portMatchesListener": false
+          }
+        },
+        "originalHost": {
+          "present": false,
+          "valid": false,
+          "exactExpected": false,
+          "hostnameMatchesExpected": false,
+          "explicitPort": null,
+          "explicitPortMatchesExpected": false,
+          "matchesLoopbackLiteral": false,
+          "portMatchesListener": false
+        },
+        "forwarded": {
+          "present": false,
+          "valid": false
+        },
+        "forwardedProto": "https",
+        "forwardedHeadersTrusted": false,
+        "originPresent": false,
+        "originMatchesExpected": false,
+        "requestId": "b4550f923012f35cd3048ee2a0957f02"
+      },
+      {
+        "event": "rejected",
+        "reason": "host_mismatch"
+      }
+    ],
+    "acceptanceRulesChanged": false,
+    "remoteProxySource": "/tmp/l1-proxy-9c6e9f12f1e0612e.mjs",
+    "proxyCleanup": true,
+    "watchdogExitCode": 0,
+    "watchdogArchives": [
+      "/private/tmp/ai-builder-openlabs-diagnostics/experiment-result-20261221T204546059110Z.json"
+    ],
+    "finalGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 1956,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8844
+    }
+  },
+  "independentWatchdog": {
+    "recordedAt": "2026-12-21T20:45:46.059029Z",
+    "sandboxCreatedAt": "2026-12-14T18:35:59.828644+00:00",
+    "budgetSeconds": 300,
+    "reserveSeconds": 180,
+    "watchdogResult": "stop_confirmed",
+    "stopAttempted": true,
+    "observedStarted": true,
+    "finalGet": {
+      "observedAt": "2026-12-21T20:45:46.057497Z",
+      "identityMatchesPinned": true,
+      "state": "stopped",
+      "usedSeconds": 1956,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8844
+    },
+    "finalGetError": null,
+    "controller": {
+      "stage": "not_recorded"
+    },
+    "localServicesStopped": {
+      "vite": true,
+      "gateway": true
+    }
+  },
+  "usageDeltaSeconds": 22,
+  "assessment": {
+    "requestCorrelationConfirmed": true,
+    "publicAndInternalAuthorityDiffer": true,
+    "incomingLoopbackHostOnListenerPort": true,
+    "singleForwardedHostMatchesExpectedPublicHost": true,
+    "forwardedHeadersTrustEstablished": false,
+    "hostAcceptanceRulesChanged": false
+  }
+}
