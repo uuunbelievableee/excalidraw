@@ -1,0 +1,140 @@
+{
+  "mode": "controller-managed",
+  "lifecycleRequestsByRunner": 0,
+  "componentDiagnostics": [
+    {
+      "requestId": "3fbc37c3fcfd4198a59444ef8b4888f8",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "3fbc37c3fcfd4198a59444ef8b4888f8",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "3fbc37c3fcfd4198a59444ef8b4888f8",
+      "event": "request_failed",
+      "reason": "http_failure",
+      "httpStatus": 503
+    },
+    {
+      "requestId": "56c930cb99934e869f64bb7de072a4a1",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "56c930cb99934e869f64bb7de072a4a1",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "56c930cb99934e869f64bb7de072a4a1",
+      "event": "iframe_rendered"
+    },
+    {
+      "requestId": "a6cc723e61e94c379447d5782a740853",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "a6cc723e61e94c379447d5782a740853",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "a6cc723e61e94c379447d5782a740853",
+      "event": "iframe_rendered"
+    }
+  ],
+  "failure": "browser_acceptance_failed_see_component_diagnostics",
+  "localPreflightOnly": false,
+  "applicationAuthorizationConfirmed": true,
+  "phase": "python_terminal",
+  "beforeCreation": {
+    "toolbarVisible": true,
+    "embedCount": 0
+  },
+  "preflightSessionStatus": 503,
+  "afterCreation": {
+    "embedCount": 1,
+    "iframeCount": 0,
+    "statusText": "VS Code 服务暂不可用，请稍后重新打开此元素。启动并连接编辑器\nVS Code 服务暂不可用，请稍后重新打开此元素。",
+    "sceneSaved": true
+  },
+  "applicationAuthorizationSurvivedRestart": true,
+  "applicationAuthorizationConfirmedOnRunningServices": true,
+  "gatewayLoginCompleted": true,
+  "editorLoaded": true,
+  "sourceReport": "/var/folders/pf/m64md8314pxbld9qtxtwxsrm0000gn/T/openlabs-managed-browser-1797840142895.json",
+  "workbenchResources": [
+    {
+      "method": "GET",
+      "origin": "external-origin",
+      "path": "/[redacted]/static/out/vs/code/browser/workbench/workbench.js",
+      "cookieInspectionAllowed": false,
+      "startedAt": 1797840258812,
+      "status": null,
+      "cookieHeaderPresent": null,
+      "cookieNames": [],
+      "redirectChain": [],
+      "setCookies": [],
+      "blockedCookieReasons": []
+    },
+    {
+      "method": "GET",
+      "origin": "external-origin",
+      "path": "/[redacted]/static/out/vs/code/browser/workbench/workbench.js",
+      "cookieInspectionAllowed": false,
+      "startedAt": 1797840303617,
+      "status": 200,
+      "cookieHeaderPresent": null,
+      "cookieNames": [],
+      "redirectChain": [],
+      "setCookies": [],
+      "blockedCookieReasons": [],
+      "durationMs": 95248,
+      "contentType": "text/javascript"
+    }
+  ],
+  "editorWebSockets": [
+    {
+      "origin": "external-origin",
+      "path": "/[redacted]",
+      "handshakeStatus": 101,
+      "framesSent": 122,
+      "framesReceived": 195,
+      "closed": true,
+      "frameError": false
+    },
+    {
+      "origin": "external-origin",
+      "path": "/[redacted]",
+      "handshakeStatus": null,
+      "framesSent": 24,
+      "framesReceived": 18,
+      "closed": true,
+      "frameError": false
+    },
+    {
+      "origin": "external-origin",
+      "path": "/[redacted]",
+      "handshakeStatus": null,
+      "framesSent": 0,
+      "framesReceived": 0,
+      "closed": true,
+      "frameError": true
+    },
+    {
+      "origin": "external-origin",
+      "path": "/[redacted]",
+      "handshakeStatus": null,
+      "framesSent": 0,
+      "framesReceived": 0,
+      "closed": false,
+      "frameError": false
+    }
+  ],
+  "acceptance": {
+    "editorWorkbenchDetected": true,
+    "editorWebSocket101": true,
+    "python": false,
+    "ctrlC": false,
+    "persistence": false,
+    "dragResize": false
+  }
+}

@@ -10,6 +10,7 @@ issues at most one STOP, and confirms with GET. No command creates a sandbox.
 from __future__ import annotations
 
 import argparse
+import base64
 from datetime import datetime, timezone
 import getpass
 import hashlib
@@ -17,6 +18,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import signal
 import shutil
 import shlex
@@ -25,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -40,6 +43,13 @@ RUNTIME_PREFIX = "ai-builder-openlabs-watchdog-"
 
 class SandboxIdentityMismatch(RuntimeError):
     pass
+
+
+class RemoteCodeServerFailure(RuntimeError):
+    def __init__(self, reason: str, receipt: dict[str, Any] | None = None):
+        super().__init__(reason)
+        self.reason = reason
+        self.receipt = receipt or {}
 
 
 def _write_state(state_dir: Path, state: dict[str, Any]) -> None:
@@ -121,6 +131,149 @@ def start_existing(client: Any, timeout: int = 60) -> dict[str, Any]:
             raise RuntimeError("resume_failed")
         time.sleep(1)
     raise RuntimeError("resume_not_confirmed")
+
+
+def ensure_remote_code_server_ready(client: Any) -> dict[str, Any]:
+    """Run the verified initializer's start-existing path on the pinned sandbox.
+
+    Only cloud_init.py and its hash manifest are transferred. This path cannot
+    install code-server, change its password, or create another sandbox.
+    """
+    root = Path(__file__).resolve().parent / "openlabs-rebuild"
+    source = (root / "cloud_init.py").read_bytes()
+    manifest = (root / "entry-hashes.json").read_bytes()
+    files = {"cloud_init.py": source, "entry-hashes.json": manifest}
+    payload = json.dumps(
+        {name: base64.b64encode(data).decode("ascii") for name, data in files.items()},
+        separators=(",", ":"),
+    ).encode("ascii")
+    payload_hash = hashlib.sha256(payload).hexdigest()
+    encoded = base64.b64encode(zlib.compress(payload, 9)).decode("ascii")
+    attempt_id = secrets.token_hex(12)
+    cache_name = f"ai-builder-start-existing-{attempt_id}.b64"
+
+    for offset in range(0, len(encoded), 1024):
+        chunk = encoded[offset : offset + 1024]
+        writer = (
+            "from pathlib import Path;import json;"
+            "p=Path.home()/'.cache'/"
+            + repr(cache_name)
+            + ";p.parent.mkdir(mode=0o700,parents=True,exist_ok=True);"
+            "assert not p.parent.is_symlink();"
+        )
+        writer += (
+            "assert not p.exists();f=p.open('xb');"
+            if offset == 0
+            else f"assert p.is_file() and not p.is_symlink() and p.stat().st_size=={offset};f=p.open('ab');"
+        )
+        writer += (
+            "f.write(" + repr(chunk) + ".encode('ascii'));f.close();"
+            "print(json.dumps({'offset':"
+            + str(offset)
+            + ", 'written':"
+            + str(len(chunk))
+            + "}))"
+        )
+        command = "python3 -c " + shlex.quote(writer)
+        if len(command.encode("utf-8")) > 2048:
+            raise RemoteCodeServerFailure("transfer_command_size_guard")
+        try:
+            response = client._call(
+                "POST",
+                "/sandbox/exec",
+                {"command": command, "timeout": 10, "background": False},
+                timeout=15,
+            )
+        except Exception as error:
+            raise RemoteCodeServerFailure("initializer_transfer_unconfirmed") from error
+        if response.get("exitCode") != 0 or response.get("truncated"):
+            raise RemoteCodeServerFailure("initializer_transfer_rejected")
+        try:
+            ack = json.loads(response.get("result", ""))
+        except (TypeError, ValueError) as error:
+            raise RemoteCodeServerFailure("initializer_transfer_ack_invalid") from error
+        if ack != {"offset": offset, "written": len(chunk)}:
+            raise RemoteCodeServerFailure("initializer_transfer_ack_mismatch")
+
+    remote_program = (
+        "import base64,hashlib,json,os,shutil,subprocess,sys,zlib;"
+        "from pathlib import Path;"
+        "attempt=" + repr(attempt_id) + ";"
+        "cache=Path.home()/'.cache'/" + repr(cache_name) + ";"
+        "raw=zlib.decompress(base64.b64decode(cache.read_bytes()));"
+        "assert hashlib.sha256(raw).hexdigest()==" + repr(payload_hash) + ";"
+        "files=json.loads(raw);root=Path.home()/'.cache'/('ai-builder-run-'+attempt);"
+        "root.mkdir(mode=0o700);"
+        "[(root/name).write_bytes(base64.b64decode(data)) for name,data in files.items()];"
+        "[(root/name).chmod(0o600) for name in files];"
+        "env={k:os.environ[k] for k in ('HOME','PATH','USER','LOGNAME','LANG','SHELL','TMPDIR') if k in os.environ};"
+        "p=subprocess.run([sys.executable,'-B',str(root/'cloud_init.py'),'--start-existing','--attempt-id',attempt],"
+        "cwd=str(root),env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,"
+        "timeout=40,check=False);"
+        "lines=p.stdout.decode('utf-8').strip().splitlines();"
+        "receipt=json.loads(lines[-1]) if lines else {};"
+        "shutil.rmtree(root,ignore_errors=True);cache.unlink(missing_ok=True);"
+        "print(json.dumps({'exitCode':p.returncode,'receipt':receipt},separators=(',',':')))"
+    )
+    try:
+        response = client._call(
+            "POST",
+            "/sandbox/exec",
+            {
+                "command": "python3 -c " + shlex.quote(remote_program),
+                "timeout": 45,
+                "background": False,
+            },
+            timeout=50,
+        )
+    except Exception as error:
+        raise RemoteCodeServerFailure("remote_start_existing_unconfirmed") from error
+    if response.get("exitCode") != 0 or response.get("truncated"):
+        raise RemoteCodeServerFailure("remote_start_existing_exec_failed")
+    try:
+        result = json.loads(response.get("result", ""))
+        receipt = result.get("receipt") or {}
+    except (TypeError, ValueError, AttributeError) as error:
+        raise RemoteCodeServerFailure("remote_start_receipt_invalid") from error
+    process = receipt.get("process") or {}
+    port = receipt.get("port") or {}
+    health = receipt.get("health") or {}
+    ready = (
+        result.get("exitCode") == 0
+        and receipt.get("ready") is True
+        and receipt.get("phase") == "ready"
+        and receipt.get("attemptId") == attempt_id
+        and receipt.get("version") == "4.146.0"
+        and process.get("verified") is True
+        and port.get("listening") is True
+        and port.get("number") == 8080
+        and health.get("loginHttpStatus") == 200
+        and health.get("authenticatedEditorHttpStatus") == 200
+        and health.get("authenticatedEditorVerified") is True
+        and receipt.get("passwordAuthenticationVerified") is True
+        and receipt.get("healthVerified") is True
+        and receipt.get("installationReused") is True
+        and receipt.get("passwordConfigUnchanged") is True
+        and receipt.get("cloudLifecycleOperations") == 0
+    )
+    if not ready:
+        safe_receipt = {
+            key: receipt.get(key)
+            for key in ("attemptId", "failureCode", "processExitCode", "diagnosticCode")
+            if receipt.get(key) is not None
+        }
+        safe_receipt["exitCode"] = result.get("exitCode")
+        raise RemoteCodeServerFailure("remote_code_server_not_ready", safe_receipt)
+    return {
+        "attemptId": attempt_id,
+        "processVerified": True,
+        "portListening": True,
+        "port": 8080,
+        "loginHttpStatus": 200,
+        "authenticatedEditorHttpStatus": 200,
+        "installationReused": True,
+        "passwordConfigUnchanged": True,
+    }
 
 
 def issue_preview(client: Any) -> tuple[str, str, str]:
@@ -251,6 +404,18 @@ def copy_gateway_access_password(env_file: str) -> None:
 
 def _handle_product_action_requests(client: Any, env_file: str, state_dir: Path) -> None:
     """Handle one-shot password-copy requests without another Lab Token prompt."""
+    terminal_notice = state_dir / "open-terminal.request"
+    if terminal_notice.exists():
+        terminal_notice.unlink()
+        _notify_operator("AI Builder L1: open editor terminal", "In the visible VS Code editor, choose Terminal > New Terminal. The runner will run hello.py automatically.")
+    for action, message in {
+        "drag-element": "Drag the VS Code element border to a new position on the whiteboard. This is the only action needed now.",
+        "resize-element": "Select the VS Code element and drag a corner handle to resize it. This is the only action needed now.",
+    }.items():
+        request = state_dir / f"{action}.request"
+        if request.exists():
+            request.unlink()
+            _notify_operator("AI Builder L1: whiteboard acceptance", message)
     actions = {
         "copy-gateway-password": lambda: copy_gateway_access_password(env_file),
         "copy-code-server-password": lambda: copy_existing_code_server_password(client),
@@ -271,7 +436,9 @@ def _handle_product_action_requests(client: Any, env_file: str, state_dir: Path)
             os.close(fd)
             _notify_operator(
                 "AI Builder L1: password copied",
-                f"Paste the password in the current {name.replace('-', ' ')} prompt. It was not displayed.",
+                "Paste the clipboard into Gateway access password and click Continue."
+                if name == "copy-gateway-password" else
+                "Paste the clipboard into the code-server password field and submit login.",
             )
             print(f"PRODUCT_ACTION_COMPLETE: {name}; clipboard only.", flush=True)
         except Exception:
@@ -742,6 +909,11 @@ def _write_controller_result(
     direct_preview_ready: bool | None = None,
     direct_preview_content_type: str | None = None,
     direct_preview_reason: str | None = None,
+    remote_start_attempt_id: str | None = None,
+    remote_start_ready: bool | None = None,
+    remote_start_failure_reason: str | None = None,
+    remote_start_exit_code: int | None = None,
+    remote_start_diagnostic_code: str | None = None,
     decision: str | None = None,
 ) -> None:
     path = state_dir / "controller-result.json"
@@ -784,6 +956,23 @@ def _write_controller_result(
         r"[a-z0-9_]{1,64}", direct_preview_reason
     ):
         record["directPreviewReason"] = direct_preview_reason
+    if remote_start_attempt_id is not None and re.fullmatch(
+        r"[a-f0-9]{24}", remote_start_attempt_id
+    ):
+        record["remoteStartAttemptId"] = remote_start_attempt_id
+    if isinstance(remote_start_ready, bool):
+        record["remoteCodeServerReady"] = remote_start_ready
+    if remote_start_failure_reason is not None and re.fullmatch(
+        r"[a-z0-9_]{1,64}", remote_start_failure_reason
+    ):
+        record["remoteStartFailureReason"] = remote_start_failure_reason
+    if isinstance(remote_start_exit_code, int) and -255 <= remote_start_exit_code <= 255:
+        record["remoteStartExitCode"] = remote_start_exit_code
+    if remote_start_diagnostic_code in {
+        "address_in_use", "permission_denied", "missing_file", "address_unavailable",
+        "invalid_configuration", "memory_exhausted", "no_classified_output",
+    }:
+        record["remoteStartDiagnosticCode"] = remote_start_diagnostic_code
     if decision in {
         "both_paths_ready",
         "direct_ready_gateway_failed",
@@ -1395,6 +1584,29 @@ def _run_automatic_setup(
         )
         raise RuntimeError("sandbox_start_failed")
     _write_controller_result(state_dir, "sandbox_started", sandbox=started)
+
+    _write_controller_result(state_dir, "remote_code_server_start_existing")
+    try:
+        remote_ready = ensure_remote_code_server_ready(client)
+    except RemoteCodeServerFailure as error:
+        receipt = error.receipt
+        _write_controller_result(
+            state_dir,
+            "failed",
+            failure_stage="remote_code_server_start_existing",
+            failure_reason=error.reason,
+            remote_start_attempt_id=receipt.get("attemptId"),
+            remote_start_ready=False,
+            remote_start_exit_code=receipt.get("exitCode", receipt.get("processExitCode")),
+            remote_start_diagnostic_code=receipt.get("diagnosticCode"),
+        )
+        raise RuntimeError("remote_code_server_start_failed") from error
+    _write_controller_result(
+        state_dir,
+        "remote_code_server_ready",
+        remote_start_attempt_id=remote_ready["attemptId"],
+        remote_start_ready=True,
+    )
 
     _write_controller_result(state_dir, "preview_validation")
     try:

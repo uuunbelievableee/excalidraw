@@ -1341,9 +1341,35 @@ async function managedRun(origin, stateDir, localPreflight = false) {
       page.waitForFunction(() => document.querySelector('[data-testid="vscode-embed"]')?.textContent?.includes("服务暂不可用"), { timeout: 60000 }).then(() => { throw new Error("component_session_rejected"); }),
     ]);
     const frame = page.frameLocator('iframe[data-testid="vscode-preview-iframe"]');
-    process.stderr.write("Chrome: complete gateway and code-server login.\n");
-    await frame.locator(".monaco-workbench").waitFor({ timeout: 120000 });
+    const iframeBox = await page.getByTestId("vscode-preview-iframe").boundingBox();
+    if (iframeBox) await page.mouse.dblclick(iframeBox.x + iframeBox.width / 2, iframeBox.y + iframeBox.height / 2);
+    const requestPassword = async (name) => {
+      fs.writeFileSync(path.join(directory, name + ".request"), "", { mode: 0o600 });
+      while (!fs.existsSync(path.join(directory, name + ".done"))) {
+        if (fs.existsSync(path.join(directory, "stop.request"))) throw new Error("controller_shutdown_requested");
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      await page.bringToFront();
+    };
+    report.phase = "gateway_login";
+    await frame.locator('input[type="password"], .monaco-workbench').first().waitFor({ timeout: 60000 });
+    if (await frame.locator('form[action="/_gateway/login"]').isVisible()) {
+      await requestPassword("copy-gateway-password");
+      process.stderr.write("Paste the gateway password from the clipboard into Gateway access password and click Continue.\n");
+      await frame.locator('form[action="/_gateway/login"]').waitFor({ state: "detached", timeout: 480000 });
+      report.gatewayLoginCompleted = true;
+    }
+    report.phase = "code_server_login";
+    await frame.locator('input[type="password"], .monaco-workbench').first().waitFor({ timeout: 60000 });
+    if (await frame.locator('input[type="password"]').isVisible()) {
+      await requestPassword("copy-code-server-password");
+      process.stderr.write("Paste the existing code-server password from the clipboard and submit its login form.\n");
+    }
+    await frame.locator(".monaco-workbench").waitFor({ timeout: 480000 });
     report.editorLoaded = true;
+    report.phase = "python_terminal";
+    await page.bringToFront();
+    fs.writeFileSync(path.join(directory, "open-terminal.request"), "", { mode: 0o600 });
     process.stderr.write("Chrome: open the integrated terminal to run hello.py.\n");
     const terminal = frame.locator(".xterm-helper-textarea").last();
     await terminal.waitFor({ timeout: 60000 });
@@ -1351,6 +1377,12 @@ async function managedRun(origin, stateDir, localPreflight = false) {
     await terminal.press("Enter");
     await frame.locator(".xterm-screen").getByText("hello from rebuilt OpenLabs", { exact: false }).waitFor({ timeout: 30000 });
     report.pythonOutputObserved = true;
+    await terminal.fill("python3 -u -c \"import time; print('__L1_RUNNING__'); time.sleep(300)\"; printf '\\n__L1_INTERRUPTED:%s__\\n' \"$?\"");
+    await terminal.press("Enter");
+    await frame.locator(".xterm-screen").getByText("__L1_RUNNING__", { exact: true }).waitFor({ timeout: 30000 });
+    await terminal.press("Control+c");
+    await frame.locator(".xterm-screen").getByText(/__L1_INTERRUPTED:(130|1)__/).waitFor({ timeout: 30000 });
+    report.ctrlCConfirmed = true;
     const fileDigest = async () => {
       const input = frame.locator(".xterm-helper-textarea").last();
       await input.waitFor({ timeout: 30000 });
@@ -1363,6 +1395,22 @@ async function managedRun(origin, stateDir, localPreflight = false) {
       return matches.at(-1)[1];
     };
     const beforeReload = await fileDigest();
+    await page.keyboard.press("Escape");
+    await page.bringToFront();
+    const beforeDrag = await page.getByTestId("vscode-embed").boundingBox();
+    fs.writeFileSync(path.join(directory, "drag-element.request"), "", { mode: 0o600 });
+    await page.waitForFunction((before) => {
+      const box = document.querySelector('[data-testid="vscode-embed"]')?.getBoundingClientRect();
+      return box && (Math.abs(box.x - before.x) > 10 || Math.abs(box.y - before.y) > 10);
+    }, beforeDrag, { timeout: 90000 });
+    report.dragConfirmed = true;
+    const beforeResize = await page.getByTestId("vscode-embed").boundingBox();
+    fs.writeFileSync(path.join(directory, "resize-element.request"), "", { mode: 0o600 });
+    await page.waitForFunction((before) => {
+      const box = document.querySelector('[data-testid="vscode-embed"]')?.getBoundingClientRect();
+      return box && (Math.abs(box.width - before.width) > 10 || Math.abs(box.height - before.height) > 10);
+    }, beforeResize, { timeout: 90000 });
+    report.resizeConfirmed = true;
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByTestId("vscode-embed").waitFor({ timeout: 30000 });
     await frame.locator(".monaco-workbench").waitFor({ timeout: 60000 });

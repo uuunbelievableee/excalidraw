@@ -96,6 +96,15 @@ class DetachedWatchdogTests(unittest.TestCase):
                     "openlabs_experiment_controller.start_watchdog",
                     return_value=watchdog,
                 ),
+                patch("openlabs_experiment_controller.copy_application_access_key"),
+                patch(
+                    "openlabs_experiment_controller._load_env_file",
+                    return_value={"VSCODE_SESSION_ORIGIN": "https://localhost:3000"},
+                ),
+                patch(
+                    "openlabs_experiment_controller._open_whiteboard_in_chrome",
+                    return_value=True,
+                ),
                 patch("openlabs_experiment_controller._wait_watchdog_ready"),
                 patch(
                     "openlabs_experiment_controller._run_automatic_setup",
@@ -143,6 +152,138 @@ class DetachedWatchdogTests(unittest.TestCase):
         self.assertEqual(
             calls[2], ["open", "-a", "Google Chrome", "https://localhost:3000"]
         )
+
+    def test_remote_start_existing_uses_small_verified_chunks_and_never_installs(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import base64
+        import re
+        import shlex
+        import zlib
+        from openlabs_experiment_controller import ensure_remote_code_server_ready
+
+        root = ROOT / "scripts" / "openlabs-rebuild"
+        package = {
+            name: base64.b64encode((root / name).read_bytes()).decode("ascii")
+            for name in ("cloud_init.py", "entry-hashes.json")
+        }
+        encoded_length = len(
+            base64.b64encode(
+                zlib.compress(json.dumps(package, separators=(",", ":")).encode("ascii"), 9)
+            ).decode("ascii")
+        )
+
+        calls = []
+
+        class Client:
+            def _call(self, method, path, body=None, timeout=10):
+                calls.append((method, path, body, timeout))
+                command = body["command"]
+                if "--start-existing" in command:
+                    remote_source = shlex.split(command)[2]
+                    compile(remote_source, "remote-start-existing", "exec")
+                    attempt = re.search(r"([a-f0-9]{24})", command).group(1)
+                    receipt = {
+                        "ready": True,
+                        "phase": "ready",
+                        "attemptId": attempt,
+                        "version": "4.146.0",
+                        "process": {"verified": True},
+                        "port": {"listening": True, "number": 8080},
+                        "health": {
+                            "loginHttpStatus": 200,
+                            "authenticatedEditorHttpStatus": 200,
+                            "authenticatedEditorVerified": True,
+                        },
+                        "passwordAuthenticationVerified": True,
+                        "healthVerified": True,
+                        "installationReused": True,
+                        "passwordConfigUnchanged": True,
+                        "cloudLifecycleOperations": 0,
+                    }
+                    result = {"exitCode": 0, "receipt": receipt}
+                else:
+                    offset = (len(calls) - 1) * 1024
+                    written = min(1024, encoded_length - offset)
+                    result = {"offset": offset, "written": written}
+                    return {"exitCode": 0, "truncated": False, "result": json.dumps(result)}
+                return {"exitCode": 0, "truncated": False, "result": json.dumps(result)}
+
+        ready = ensure_remote_code_server_ready(Client())
+        self.assertTrue(ready["processVerified"])
+        self.assertTrue(ready["installationReused"])
+        self.assertTrue(ready["passwordConfigUnchanged"])
+        self.assertGreater(len(calls), 1)
+        self.assertTrue(all(call[0:2] == ("POST", "/sandbox/exec") for call in calls))
+        final_command = calls[-1][2]["command"]
+        self.assertIn("--start-existing", final_command)
+        self.assertNotIn("--apply", final_command)
+
+    def test_remote_start_existing_aborts_on_ambiguous_chunk_without_replay(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from openlabs_experiment_controller import (
+            RemoteCodeServerFailure,
+            ensure_remote_code_server_ready,
+        )
+
+        client = Mock()
+        client._call.side_effect = RuntimeError("offline fixture")
+        with self.assertRaises(RemoteCodeServerFailure) as raised:
+            ensure_remote_code_server_ready(client)
+        self.assertEqual(raised.exception.reason, "initializer_transfer_unconfirmed")
+        self.assertEqual(client._call.call_count, 1)
+
+    def test_main_does_not_write_false_preflight_archive_after_watchdog_cleanup(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import openlabs_experiment_controller as controller
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_dir = Path(temp_dir) / "runtime"
+            state_dir.mkdir()
+            state_dir.rmdir()
+            argv = [
+                str(CONTROLLER), "--env-file", str(Path(temp_dir) / "local.env"),
+                "--budget-seconds", "900", "--reserve-seconds", "300",
+            ]
+
+            def completed_run(_token, _env_file, _state, _budget, _reserve):
+                state_dir.mkdir()
+                (state_dir / "watchdog.json").write_text("{}")
+                shutil.rmtree(state_dir)
+                return 0
+
+            with patch.object(sys, "argv", argv), patch.object(
+                controller, "validate_local_services"
+            ), patch.object(
+                controller, "_runtime_dir_path", return_value=state_dir
+            ), patch.object(
+                controller, "_new_runtime_dir", return_value=state_dir
+            ), patch.object(
+                controller.getpass, "getpass", return_value="plk_TEST_FIXTURE"
+            ), patch.object(
+                controller, "_control_loop", side_effect=completed_run
+            ), patch.object(
+                controller, "_persist_experiment_result"
+            ) as persist:
+                self.assertEqual(controller.main(), 0)
+            persist.assert_not_called()
+
+    def test_product_action_requests_are_one_shot_and_do_not_log_password(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import openlabs_experiment_controller as controller
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state = Path(temp_dir)
+            (state / "copy-gateway-password.request").touch(mode=0o600)
+            with patch(
+                "openlabs_experiment_controller.copy_gateway_access_password"
+            ) as copy_password, patch(
+                "openlabs_experiment_controller._notify_operator"
+            ), redirect_stdout(StringIO()) as output:
+                controller._handle_product_action_requests(Mock(), "/tmp/local.env", state)
+                controller._handle_product_action_requests(Mock(), "/tmp/local.env", state)
+            copy_password.assert_called_once_with("/tmp/local.env")
+            self.assertTrue((state / "copy-gateway-password.done").is_file())
+            self.assertNotIn("password-fixture", output.getvalue())
 
     def test_main_accepts_one_hidden_token_then_enters_automatic_control_once(self):
         sys.path.insert(0, str(ROOT / "scripts"))
@@ -307,8 +448,13 @@ class DetachedWatchdogTests(unittest.TestCase):
             with (
                 patch("openlabs_experiment_controller._start_local_services") as start_services,
                 patch(
+                    "openlabs_experiment_controller.ensure_remote_code_server_ready",
+                    return_value={"attemptId": "a" * 24},
+                ) as remote_start,
+                patch("openlabs_experiment_controller._request_watchdog_stop") as stop,
+                patch(
                     "openlabs_experiment_controller._open_whiteboard_in_chrome",
-                    return_value=False,
+                    return_value=True,
                 ),
                 patch(
                     "openlabs_experiment_controller.run_comparison",
@@ -346,6 +492,8 @@ class DetachedWatchdogTests(unittest.TestCase):
                 1,
             )
             start_services.assert_called_once()
+            remote_start.assert_called_once_with(client)
+            stop.assert_not_called()
             self.assertEqual(start_services.call_args.args[3:], (preview_url, expiry))
             self.assertIn(
                 "OPENLABS_PREVIEW_HOSTS=lease-17.preview.openlabs.live",
@@ -357,6 +505,9 @@ class DetachedWatchdogTests(unittest.TestCase):
             self.assertNotIn("capability", controller_result)
             self.assertNotIn("capability", env_file.read_text(encoding="utf-8"))
             self.assertNotIn("plk_TEST_FIXTURE", controller_result)
+            record = json.loads(controller_result)
+            self.assertTrue(record["remoteCodeServerReady"])
+            self.assertEqual(record["stage"], "programmatic_probe_passed")
 
     def test_programmatic_probe_failure_is_saved_before_stop_request(self):
         sys.path.insert(0, str(ROOT / "scripts"))
@@ -397,6 +548,10 @@ class DetachedWatchdogTests(unittest.TestCase):
             open_browser = Mock(return_value=True)
             with (
                 patch("openlabs_experiment_controller._start_local_services"),
+                patch(
+                    "openlabs_experiment_controller.ensure_remote_code_server_ready",
+                    return_value={"attemptId": "a" * 24},
+                ),
                 patch(
                     "openlabs_experiment_controller.run_comparison",
                     side_effect=ProbeFailure(
