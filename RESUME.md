@@ -54,3 +54,5 @@
 最终负向条件核对（基线 7d20505e）：现有已核验接口仍未提供可信无凭据／无效凭据方法或自定义短 TTL。有效 HTTP/WS 证据完整保留；负例未执行，不把停机或探针退出当认证拒绝。本次未启动沙箱或修改认证，按任务要求停止。最新结论见 PREVIEW-SECURITY-GATE.md 顶部。
 
 本地分区 Cookie 定向验证已结束：使用真实 code-server 4.146.0，跨站 iframe 密码登录与工作台双向 WS 帧已观察，匿名及错误 Origin 被拒绝，未取消密码。原始自动判定仍 false（未独立捕获工作台 101）；仅使用 localhost Secure-cookie 例外，尚未证明官方公网 HTTPS 兼容性或全部来源边界，不据此部署。见[局部可行性记录](milestones/l1-course-native-zero-cost/partitioned-cookie-real-local/README.md)。测试服务均结束，无云端实验。
+
+最新云端内部代理实验（基线 9700f057）已结束：原 8080 密码编辑器内部检查通过；8092 官方 HTTPS 首请求触发实验代理自身 host_mismatch，返回 403，未进入 Cookie/登录/WS 或 Vercel 集成。实验代理已清理，独立看门狗单次 STOP、最终 GET 确认 stopped，剩余 8866 秒。未放宽 Host 校验、未修改原安全配置，不自动重试。见[真实失败证据](milestones/l1-course-native-zero-cost/internal-proxy-run-20261221T185548Z/README.md)。

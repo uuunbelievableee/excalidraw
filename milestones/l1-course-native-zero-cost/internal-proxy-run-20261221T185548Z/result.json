@@ -1,0 +1,115 @@
+{
+  "execution": {
+    "fixedIdentity": "2026-12-14T18:35:59.828644+00:00",
+    "budgetSeconds": 1800,
+    "reserveSeconds": 300,
+    "codeServerAuthChanged": false,
+    "previewConfigChanged": false,
+    "phase": "finished",
+    "initialGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 1873,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8927
+    },
+    "watchdogReady": true,
+    "watchdogPid": 14451,
+    "runtimeDirectory": "/private/tmp/ai-builder-openlabs-watchdog-80580ffed806159f",
+    "startedAt": "2026-12-21T18:55:48.890516+00:00",
+    "runningGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "started",
+      "usedSeconds": 1874,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8926
+    },
+    "editorReadiness": {
+      "attemptId": "7242a4c972bc08ce88af7e36",
+      "processVerified": true,
+      "portListening": true,
+      "port": 8080,
+      "loginHttpStatus": 200,
+      "authenticatedEditorHttpStatus": 200,
+      "installationReused": true,
+      "passwordConfigUnchanged": true
+    },
+    "previewExpiresAt": "2026-12-21T19:56:24.517Z",
+    "proxyPort": 8092,
+    "proxySourceSHA256": "d6942c9c9bf337920269413e7d5f7552dd4680c3a53fde12dea019926642a71b",
+    "proxyPid": 640,
+    "proxyBrowser": {
+      "phase": "anonymous_https_request",
+      "passed": false,
+      "responses": [],
+      "websocket": {
+        "sent": 0,
+        "received": 0
+      },
+      "checks": {
+        "anonymousHttpStatus": 403
+      },
+      "firstFailurePhase": "anonymous_https_request",
+      "errorType": "Error",
+      "reason": "bounded_browser_step_failed"
+    },
+    "proxyUpgradeEvidence": [
+      {
+        "event": "rejected",
+        "reason": "host_mismatch"
+      }
+    ],
+    "remoteProxySource": "/tmp/l1-proxy-baac3f9e54466b53.mjs",
+    "proxyCleanup": true,
+    "failedAt": "proxy_ws_handshake_evidence",
+    "failureType": "RuntimeError",
+    "failureReason": "first_proxy_validation_failed",
+    "accessControlConclusion": "insufficient_evidence_no_authentication_switch",
+    "watchdogExitCode": 0,
+    "watchdogArchives": [
+      "/private/tmp/ai-builder-openlabs-diagnostics/experiment-result-20261221T185656961116Z.json"
+    ],
+    "finalGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 1934,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8866
+    }
+  },
+  "independentWatchdog": {
+    "recordedAt": "2026-12-21T18:56:56.960956Z",
+    "sandboxCreatedAt": "2026-12-14T18:35:59.828644+00:00",
+    "budgetSeconds": 1800,
+    "reserveSeconds": 300,
+    "watchdogResult": "stop_confirmed",
+    "stopAttempted": true,
+    "observedStarted": true,
+    "finalGet": {
+      "observedAt": "2026-12-21T18:56:56.958024Z",
+      "identityMatchesPinned": true,
+      "state": "stopped",
+      "usedSeconds": 1934,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8866
+    },
+    "finalGetError": null,
+    "controller": {
+      "stage": "not_recorded"
+    },
+    "localServicesStopped": {
+      "vite": true,
+      "gateway": true
+    }
+  },
+  "usageDeltaSeconds": 61,
+  "assessment": {
+    "firstFailureStage": "anonymous_https_request",
+    "firstFailureHttpStatus": 403,
+    "proxyReason": "host_mismatch",
+    "incomingHostValueRecorded": false,
+    "cookieLoginTestExecuted": false,
+    "editorWsTestExecuted": false,
+    "previewConfigurationChanged": false
+  }
+}
