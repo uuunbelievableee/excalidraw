@@ -1,0 +1,143 @@
+{
+  "branch": "deliver/l1-course-native-zero-cost",
+  "sourceCommit": "a93eb0a5c86affe5e5aa883bb40263d08ef0a973",
+  "deployment": {
+    "id": "dpl_6hjry2qZRPruPgBVMpj2brjD7YjG",
+    "url": "excalidraw-ppxzm6yur-unbelievable1.vercel.app",
+    "readyState": "READY",
+    "alias": ["excalidraw-git-deliver-l1-course-native-zero-cost-unbelievable1.vercel.app"],
+    "target": null
+  },
+  "canonicalOrigin": "https://excalidraw-git-deliver-l1-course-native-zero-cost-unbelievable1.vercel.app",
+  "protection": {
+    "deploymentType": "all_except_custom_domains"
+  },
+  "environmentMetadata": [
+    {
+      "key": "VSCODE_SESSION_ORIGIN",
+      "target": ["preview"],
+      "gitBranch": "deliver/l1-course-native-zero-cost",
+      "type": "encrypted"
+    },
+    {
+      "key": "OPENLABS_SIGNED_PREVIEW_AUTH_ENABLED",
+      "target": ["preview"],
+      "gitBranch": "deliver/l1-course-native-zero-cost",
+      "type": "encrypted"
+    },
+    {
+      "key": "OPENLABS_CODE_SERVER_AUTH_ENABLED",
+      "target": ["preview"],
+      "gitBranch": "deliver/l1-course-native-zero-cost",
+      "type": "encrypted"
+    },
+    {
+      "key": "OPENLABS_CODE_SERVER_AUTH_MODE",
+      "target": ["preview"],
+      "gitBranch": "deliver/l1-course-native-zero-cost",
+      "type": "encrypted"
+    },
+    {
+      "key": "OPENLABS_SANDBOX_LIFECYCLE_ENABLED",
+      "target": ["preview"],
+      "gitBranch": "deliver/l1-course-native-zero-cost",
+      "type": "encrypted"
+    },
+    {
+      "key": "OPENLABS_ALLOW_NEW_SANDBOX",
+      "target": ["preview"],
+      "gitBranch": "deliver/l1-course-native-zero-cost",
+      "type": "encrypted"
+    },
+    {
+      "key": "OPENLABS_EXPECTED_SANDBOX_CREATED_AT",
+      "target": ["preview"],
+      "gitBranch": "deliver/l1-course-native-zero-cost",
+      "type": "encrypted"
+    },
+    {
+      "key": "VSCODE_SESSION_PROVIDER",
+      "target": ["preview"],
+      "gitBranch": "deliver/l1-course-native-zero-cost",
+      "type": "encrypted"
+    },
+    {
+      "key": "VSCODE_SESSION_ACCESS_KEY",
+      "target": ["preview"],
+      "gitBranch": "deliver/l1-course-native-zero-cost",
+      "type": "sensitive"
+    }
+  ],
+  "noLabTokenConfigured": true,
+  "lifecycleEnabled": false,
+  "codeServerAuthMode": "password",
+  "signedPreviewAuthEnabled": false,
+  "checks": {
+    "anonymous": "302 to https://vercel.com/sso-api (query omitted)",
+    "whiteboard": "Visible in normal Chrome; VS Code button present",
+    "unauthorizedAppStatus": "access_required; CDN GET 401",
+    "authorizedAppStatus": "authorized true; CDN GET 200",
+    "applicationAuthorization": "CDN POST 200; authenticated browser context retained",
+    "sessionDisabled": "CDN POST 503; expected safe refusal, no editor success claim",
+    "nonCanonicalHost": "access_denied; CDN GET 403 if present in records",
+    "wrongOrigin": "Covered offline by session-access tests; not independently sent through authenticated online browser",
+    "officialPreviewSecurityGate": "BLOCKED; see PREVIEW-SECURITY-GATE.md",
+    "sandboxRequests": "None this stage; no new stopped GET claimed"
+  },
+  "requestEvidence": [
+    {
+      "requestId": "s48tz-1797858936479-7e4202b1683f",
+      "httpStatus": 403,
+      "requestPath": "/api/vscode/session",
+      "requestMethod": "GET"
+    },
+    {
+      "requestId": "7lgtf-1797858936280-5a3d14b5bab1",
+      "httpStatus": 307,
+      "requestPath": "/api/vscode/session",
+      "requestMethod": "GET"
+    },
+    {
+      "requestId": "lzjrc-1797858935485-c029d2931f9c",
+      "httpStatus": 302,
+      "requestPath": "/api/vscode/session",
+      "requestMethod": "GET"
+    },
+    {
+      "requestId": "l9h59-1797858800551-289a282e5577",
+      "httpStatus": 503,
+      "requestPath": "/api/vscode/session",
+      "requestMethod": "POST"
+    },
+    {
+      "requestId": "hmm25-1797858774588-4889a1bc2404",
+      "httpStatus": 200,
+      "requestPath": "/api/vscode/session",
+      "requestMethod": "GET"
+    },
+    {
+      "requestId": "5tntk-1797858748452-64ecc8c36eba",
+      "httpStatus": 503,
+      "requestPath": "/api/vscode/session",
+      "requestMethod": "POST"
+    },
+    {
+      "requestId": "6kbq8-1797858741046-e29165491cf0",
+      "httpStatus": 200,
+      "requestPath": "/api/vscode/session",
+      "requestMethod": "POST"
+    },
+    {
+      "requestId": "4mr82-1797858688472-727b179628f4",
+      "httpStatus": 200,
+      "requestPath": "/api/vscode/session",
+      "requestMethod": "GET"
+    },
+    {
+      "requestId": "2wkmz-1797858680930-f346ae6f932a",
+      "httpStatus": 401,
+      "requestPath": "/api/vscode/session",
+      "requestMethod": "GET"
+    }
+  ]
+}
