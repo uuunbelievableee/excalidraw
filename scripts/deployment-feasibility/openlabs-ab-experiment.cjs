@@ -1351,6 +1351,26 @@ async function managedRun(origin, stateDir, localPreflight = false) {
     await terminal.press("Enter");
     await frame.locator(".xterm-screen").getByText("hello from rebuilt OpenLabs", { exact: false }).waitFor({ timeout: 30000 });
     report.pythonOutputObserved = true;
+    const fileDigest = async () => {
+      const input = frame.locator(".xterm-helper-textarea").last();
+      await input.waitFor({ timeout: 30000 });
+      await input.fill("python3 -c \"import hashlib,pathlib; print('__L1_FILE_SHA__'+hashlib.sha256(pathlib.Path('hello.py').read_bytes()).hexdigest())\"");
+      await input.press("Enter");
+      await frame.locator(".xterm-screen").getByText(/__L1_FILE_SHA__[a-f0-9]{64}/).waitFor({ timeout: 30000 });
+      const text = await frame.locator(".xterm-screen").innerText();
+      const matches = [...text.matchAll(/__L1_FILE_SHA__([a-f0-9]{64})/g)];
+      assert.ok(matches.length > 0);
+      return matches.at(-1)[1];
+    };
+    const beforeReload = await fileDigest();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByTestId("vscode-embed").waitFor({ timeout: 30000 });
+    await frame.locator(".monaco-workbench").waitFor({ timeout: 60000 });
+    report.elementRetainedAfterReload = await page.getByTestId("vscode-embed").count() === 1;
+    report.fileRetainedAfterReload = await fileDigest() === beforeReload;
+    assert.equal(report.fileRetainedAfterReload, true);
+    report.editorWebSocket101 = capture.wsRows.some((row) => row.origin !== "whiteboard-origin" && row.handshakeStatus === 101);
+    assert.equal(report.editorWebSocket101, true);
   } catch {
     report.failure = "browser_acceptance_failed_see_component_diagnostics";
     process.exitCode = 1;
