@@ -20,5 +20,22 @@
     "state": "stopped",
     "remainingSeconds": 8965,
     "historicalOnly": true
+  },
+  "scope": "initial_readonly_review_with_latest_assessment_below",
+  "latestAssessment": {
+    "baseline": "7d20505e",
+    "result": "insufficient_evidence",
+    "positiveProbeEvidence": "probe-run-20261221T171934Z/result.json",
+    "validHttp": 200,
+    "validWebSocket": 101,
+    "fixedEcho": true,
+    "trustedNegativeMethodAvailable": false,
+    "customShortTtlExposedByReviewedClient": false,
+    "httpNegativeTest": "not_executed",
+    "webSocketNegativeTest": "not_executed",
+    "sandboxStartedThisReview": false,
+    "sandboxRequestsSentThisReview": 0,
+    "authenticationChanged": false,
+    "nextAction": "stop_until_trusted_negative_or_short_expiry_test_method_available"
   }
 }
