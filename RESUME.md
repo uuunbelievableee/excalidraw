@@ -1,6 +1,6 @@
 # L1 恢复入口
 
-状态：外部依赖等待。停止开发、调研与实验；不自动恢复或重启，不修改 Production。
+状态：真实实验暂停。8080 就绪检查已完成离线修复，等待新的明确运行授权；不自动恢复或重启，不修改 Production。
 
 ## 当前成果
 
@@ -60,3 +60,5 @@
 最新五分钟映射实验已完成：单次官方 HTTPS GET 与随机请求 ID 对应日志证明，入站 Host 为 loopback 类、显式端口 8092，公网预期为 HTTPS/443；单项 X-Forwarded-Host 与公网预期精确匹配。需要区分内部 authority 与公网 authority，但转发头可信边界尚未验证，本轮未放宽校验。代理已清理，单次 STOP + GET 确认 stopped，剩余 8844 秒，使用增加 22 秒。见[映射证据](milestones/l1-course-native-zero-cost/host-mapping-20261221T204517Z/README.md)。不自动重试；后续最小工作为经授权的安全映射适配，不以等待课程回复作为本项修复前置条件。
 
 最新验收（基线 9a2198b5）在原 8080 登录页的只读健康命令退出非零时停止，未签发预览或启动代理，尚未验证 Host 修复。具体远端错误未保留，不能断言服务未运行；上一轮浏览器结果已明确排除。单次 STOP 后最终 GET 确认 stopped，剩余 8837 秒，使用增加 7 秒。见[真实收尾记录](milestones/l1-course-native-zero-cost/internal-proxy-run-20261221T205450Z/README.md)。原配置未变，不自动重试或启动 8080。
+
+最新离线修复：仅替换一次性 8080 GET 为实际进程/端口/HTTP 分段判据与有界等待，复用原 cloud_init 健康函数；9 项定向测试通过，未请求 OpenLabs 或启动服务。新只读检查不会自动启动缺失进程，启动原编辑器需另行明确授权。恢复步骤见 [EDITOR-READINESS-RESUME.md](milestones/l1-course-native-zero-cost/EDITOR-READINESS-RESUME.md)。
