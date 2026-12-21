@@ -990,5 +990,101 @@ class DetachedWatchdogTests(unittest.TestCase):
                 killpg.assert_called_once()
 
 
+class ResumeConfirmationDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import openlabs_experiment_controller as controller
+        import openlabs_runtime as runtime
+        self.controller, self.runtime = controller, runtime
+
+    def response(self, state="stopped", identity=EXPECTED):
+        return {"sandbox": {"createdAt": identity, "state": state},
+                "usage": {"usedSeconds": 10, "limitSeconds": 10800}}
+
+    def test_http_failure_keeps_status_without_response_or_retry(self):
+        import urllib.error
+        client = self.runtime.OpenLabs("plk_OFFLINE_ONLY")
+        error = urllib.error.HTTPError("https://hidden.invalid/?secret=DO_NOT_LOG", 503,
+                                       "DO_NOT_LOG", {"Set-Cookie": "DO_NOT_LOG"}, None)
+        with patch.object(client, "_once", side_effect=error) as call:
+            with self.assertRaises(self.runtime.OpenLabsRequestFailure) as raised:
+                client._call("POST", "/sandbox")
+        error.close()
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual(raised.exception.http_status, 503)
+        self.assertEqual(str(raised.exception), "http_request_failed")
+        self.assertNotIn("DO_NOT_LOG", repr(vars(raised.exception)))
+
+    def test_tls_get_retries_remain_bounded_and_classified(self):
+        import ssl
+        import urllib.error
+        client = self.runtime.OpenLabs("plk_OFFLINE_ONLY")
+        error = urllib.error.URLError(ssl.SSLError("DO_NOT_LOG"))
+        with patch.object(client, "_once", side_effect=error) as call, patch.object(self.runtime.time, "sleep"):
+            with self.assertRaises(self.runtime.OpenLabsRequestFailure) as raised:
+                client._call("GET", "/sandbox")
+        self.assertEqual(call.call_count, 3)
+        self.assertEqual(raised.exception.transport, "tls")
+        self.assertNotIn("DO_NOT_LOG", repr(vars(raised.exception)))
+
+    def test_confirmation_http_failure_persists_before_archive(self):
+        c = self.controller
+        client = Mock()
+        client._call.side_effect = [self.response(), {}, self.runtime.OpenLabsRequestFailure("http_request_failed", http_status=502)]
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp) / "runtime"
+            state.mkdir()
+            with self.assertRaises(self.runtime.OpenLabsRequestFailure):
+                c.start_existing(client, state_dir=state)
+            record = json.loads((state / "controller-result.json").read_text())
+            self.assertEqual(record["failureStage"], "resume_confirmation")
+            self.assertEqual(record["failureReason"], "http_request_failed")
+            self.assertEqual(record["failureHttpStatus"], 502)
+            self.assertEqual(client._call.call_args_list.count((("POST", "/sandbox"),)), 1)
+            archive = c._persist_experiment_result(state, "stop_confirmed", {"vite": True, "gateway": True}, 1800, 300, simulation=True)
+            shutil.rmtree(state)
+            self.assertEqual(json.loads(archive.read_text())["controller"]["failureHttpStatus"], 502)
+
+    def test_preflight_identity_mismatch_never_posts(self):
+        client = Mock()
+        client._call.return_value = self.response(identity="different")
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(self.controller.SandboxIdentityMismatch):
+                self.controller.start_existing(client, state_dir=Path(temp))
+            record = json.loads((Path(temp) / "controller-result.json").read_text())
+            self.assertEqual(record["failureStage"], "resume_preflight")
+            self.assertEqual(record["failureReason"], "sandbox_identity_mismatch")
+            client._call.assert_called_once_with("GET", "/sandbox")
+
+    def test_ambiguous_post_is_not_replayed_when_get_confirms_started(self):
+        client = Mock()
+        client._call.side_effect = [self.response(), RuntimeError("DO_NOT_LOG"), self.response("started")]
+        result = self.controller.start_existing(client)
+        self.assertEqual(result["state"], "started")
+        self.assertEqual([x.args for x in client._call.call_args_list], [("GET", "/sandbox"), ("POST", "/sandbox"), ("GET", "/sandbox")])
+
+    def test_terminal_state_and_timeout_have_distinct_reasons(self):
+        for state, timeout, reason in [("error", 60, "resume_failed"), ("stopped", 0, "resume_not_confirmed")]:
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as temp:
+                client = Mock()
+                client._call.side_effect = [self.response(), {}, self.response(state)]
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    self.controller.start_existing(client, timeout=timeout, state_dir=Path(temp))
+                record = json.loads((Path(temp) / "controller-result.json").read_text())
+                self.assertEqual(record["failureReason"], reason)
+
+    def test_unexpected_message_is_not_copied_and_wrapper_preserves_phase(self):
+        client = Mock()
+        client._call.side_effect = [self.response(), {}, RuntimeError("DO_NOT_LOG secret URL and Cookie")]
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaisesRegex(RuntimeError, "sandbox_start_failed"):
+                self.controller._run_automatic_setup(client, "plk_OFFLINE_ONLY", "unused", Path(temp))
+            text = (Path(temp) / "controller-result.json").read_text()
+            self.assertNotIn("DO_NOT_LOG", text)
+            record = json.loads(text)
+            self.assertEqual(record["failureStage"], "resume_confirmation")
+            self.assertEqual(record["failureReason"], "unexpected_error")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

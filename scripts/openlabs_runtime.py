@@ -19,6 +19,28 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class OpenLabsRequestFailure(RuntimeError):
+    """Safe request metadata; never retain a URL, headers or response body."""
+    def __init__(self, reason, *, http_status=None, transport=None):
+        super().__init__(reason)
+        self.reason = reason
+        self.http_status = http_status
+        self.transport = transport
+
+
+def _transport_kind(error):
+    cause = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(cause, ssl.SSLError):
+        return "tls"
+    if isinstance(cause, socket.timeout):
+        return "timeout"
+    if isinstance(cause, socket.gaierror):
+        return "dns"
+    if isinstance(cause, ConnectionError):
+        return "connection"
+    return "network"
+
+
 class OpenLabs(OfficialOpenLabs):
     def __init__(self, token=None):
         super().__init__(token, api_url=DEFAULT_API)
@@ -43,11 +65,11 @@ class OpenLabs(OfficialOpenLabs):
         for attempt in range(attempts):
             try:
                 return self._once(method, path, body, min(timeout, 10 if method == "GET" else 40))
-            except urllib.error.HTTPError:
-                raise RuntimeError("http_request_failed") from None
-            except (urllib.error.URLError, ssl.SSLError, socket.timeout, ConnectionError):
+            except urllib.error.HTTPError as error:
+                raise OpenLabsRequestFailure("http_request_failed", http_status=error.code) from None
+            except (urllib.error.URLError, ssl.SSLError, socket.timeout, ConnectionError) as error:
                 if attempt + 1 == attempts:
-                    raise RuntimeError("network_retries_exhausted") from None
+                    raise OpenLabsRequestFailure("network_retries_exhausted", transport=_transport_kind(error)) from None
                 time.sleep(attempt + 1)
 
     def create(self, wait=True, timeout=60):

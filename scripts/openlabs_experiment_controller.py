@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from openlabs_runtime import EXPECTED, OpenLabs
+from openlabs_runtime import EXPECTED, OpenLabs, OpenLabsRequestFailure
 from openlabs_session_gateway_probe import ProbeFailure, run_comparison
 
 MAX_BUDGET_SECONDS = 1800
@@ -110,27 +110,53 @@ def _get_evidence(snapshot: dict[str, Any]) -> dict[str, Any]:
     return evidence
 
 
-def start_existing(client: Any, timeout: int = 60) -> dict[str, Any]:
+def start_existing(client: Any, timeout: int = 60, *, state_dir: Path | None = None) -> dict[str, Any]:
     """Resume only the pinned, existing sandbox with one write maximum."""
-    current = _snapshot(client)
-    if current["state"] == "started":
-        return current
-    if current["state"] != "stopped":
-        raise RuntimeError("sandbox_state_not_resumable")
+    phase = "resume_preflight"
+    current = None
     try:
-        client._call("POST", "/sandbox")
-    except Exception:
-        # Ambiguous response: reconcile with GET only, never replay the POST.
-        pass
-    deadline = time.monotonic() + min(timeout, 60)
-    while time.monotonic() < deadline:
         current = _snapshot(client)
         if current["state"] == "started":
             return current
-        if current["state"] not in {"stopped", "starting", "creating"}:
-            raise RuntimeError("resume_failed")
-        time.sleep(1)
-    raise RuntimeError("resume_not_confirmed")
+        if current["state"] != "stopped":
+            raise RuntimeError("sandbox_state_not_resumable")
+        try:
+            client._call("POST", "/sandbox")
+        except Exception:
+            # Ambiguous response: reconcile with GET only, never replay the POST.
+            pass
+        phase = "resume_confirmation"
+        deadline = time.monotonic() + min(timeout, 60)
+        while time.monotonic() < deadline:
+            current = _snapshot(client)
+            if current["state"] == "started":
+                return current
+            if current["state"] not in {"stopped", "starting", "creating"}:
+                raise RuntimeError("resume_failed")
+            time.sleep(1)
+        raise RuntimeError("resume_not_confirmed")
+    except Exception as error:
+        reason = "unexpected_error"
+        if isinstance(error, SandboxIdentityMismatch):
+            reason = "sandbox_identity_mismatch"
+        elif isinstance(error, OpenLabsRequestFailure):
+            reason = error.reason
+            if error.transport in {"tls", "timeout", "dns", "connection", "network"}:
+                reason += "_" + error.transport
+        elif isinstance(error, json.JSONDecodeError):
+            reason = "status_response_invalid_json"
+        elif type(error) is RuntimeError and str(error) in {
+            "sandbox_state_not_resumable", "resume_failed", "resume_not_confirmed",
+            "response_too_large", "operation_not_allowed",
+        }:
+            reason = str(error)
+        if state_dir is not None:
+            _write_controller_result(
+                state_dir, "failed", sandbox=current, failure_stage=phase,
+                failure_reason=reason,
+                http_status=error.http_status if isinstance(error, OpenLabsRequestFailure) else None,
+            )
+        raise
 
 
 def ensure_remote_code_server_ready(client: Any) -> dict[str, Any]:
@@ -1578,12 +1604,10 @@ def _run_automatic_setup(
 ) -> tuple[str, str, str]:
     _write_controller_result(state_dir, "sandbox_start")
     try:
-        started = start_existing(client)
+        started = start_existing(client, state_dir=state_dir)
     except Exception:
-        _write_controller_result(
-            state_dir, "failed", failure_stage="sandbox_start"
-        )
-        raise RuntimeError("sandbox_start_failed")
+        # start_existing persisted the exact safe phase before this wrapper.
+        raise RuntimeError("sandbox_start_failed") from None
     _write_controller_result(state_dir, "sandbox_started", sandbox=started)
 
     _write_controller_result(state_dir, "remote_code_server_start_existing")
