@@ -1,0 +1,75 @@
+{
+  "realCodeServerVersion": "4.146.0",
+  "transport": "loopback HTTP; localhost Secure-cookie exception; does not verify public HTTPS",
+  "checks": {
+    "anonymousWsStatus": 401,
+    "wrongOriginWsStatus": 403,
+    "anonymousHttpStatus": 401,
+    "wrongOriginHttpStatus": 403,
+    "realLoginPage": true,
+    "wrongPasswordRemainsOnLogin": true,
+    "realWorkbenchLoaded": true,
+    "partitionedEditorCookie": true,
+    "realWebSocketBidirectional": false,
+    "otherPartitionDenied": true
+  },
+  "responses": [
+    {
+      "path": "/",
+      "method": "GET",
+      "status": 401
+    },
+    {
+      "path": "/",
+      "method": "GET",
+      "status": 302
+    },
+    {
+      "path": "/login",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/login",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/login",
+      "method": "POST",
+      "status": 302
+    },
+    {
+      "path": "/",
+      "method": "GET",
+      "status": 302
+    },
+    {
+      "path": "/",
+      "method": "GET",
+      "status": 200
+    }
+  ],
+  "websocket": {
+    "sent": 284,
+    "received": 349,
+    "handshakeStatuses": []
+  },
+  "cookies": [
+    {
+      "name": "excalidraw_local_vscode_gate",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "None",
+      "partitioned": true
+    },
+    {
+      "name": "code-server-session",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "None",
+      "partitioned": true
+    }
+  ],
+  "passed": false
+}

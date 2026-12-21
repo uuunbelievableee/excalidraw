@@ -1,0 +1,19 @@
+{
+  "officialRelease": "https://github.com/coder/code-server/releases/tag/v4.146.0",
+  "asset": "code-server-4.146.0-macos-arm64.tar.gz",
+  "sha256VerifiedAgainstOfficialDigest": "aaf5fc548965bf9d9142951083877ac7391e13d1b4df3d2dbcfd739231250ea3",
+  "sizeBytes": 247022529,
+  "cloudSandboxStarted": false,
+  "businessSourceModified": false,
+  "browserSecurityDisabled": false,
+  "publicHttpsTested": false,
+  "rawHarnessPassed": false,
+  "realWebSocketFramesSent": 284,
+  "realWebSocketFramesReceived": 349,
+  "explicit101Captured": false,
+  "localPortsReleased": {
+    "43000": true,
+    "43001": true,
+    "43002": true
+  }
+}
