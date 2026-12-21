@@ -1,0 +1,93 @@
+{
+  "mode": "controller-managed",
+  "lifecycleRequestsByRunner": 0,
+  "componentDiagnostics": [
+    {
+      "requestId": "799821c4329249b282176fd3aa54dd51",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "799821c4329249b282176fd3aa54dd51",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "799821c4329249b282176fd3aa54dd51",
+      "event": "request_failed",
+      "reason": "http_failure",
+      "httpStatus": 503
+    },
+    {
+      "requestId": "352b94ab8e50464181f5ca4f6c15c404",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "352b94ab8e50464181f5ca4f6c15c404",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "352b94ab8e50464181f5ca4f6c15c404",
+      "event": "request_failed",
+      "reason": "http_failure",
+      "httpStatus": 503
+    }
+  ],
+  "failure": null,
+  "localPreflightOnly": true,
+  "applicationAuthorizationConfirmed": true,
+  "phase": "local_preflight_passed",
+  "beforeCreation": {
+    "toolbarVisible": true,
+    "embedCount": 0
+  },
+  "preflightSessionStatus": 503,
+  "afterCreation": {
+    "embedCount": 1,
+    "iframeCount": 0,
+    "statusText": "VS Code 服务暂不可用，请稍后重新打开此元素。启动并连接编辑器\nVS Code 服务暂不可用，请稍后重新打开此元素。",
+    "sceneSaved": true
+  },
+  "applicationAuthorizationSurvivedRestart": true,
+  "elementRecognizedAfterRestart": true,
+  "sessionRequests": [
+    {
+      "method": "GET",
+      "status": 200,
+      "contentType": "text/html",
+      "durationMs": 492
+    },
+    {
+      "method": "POST",
+      "status": 200,
+      "contentType": "text/html",
+      "durationMs": 130
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json",
+      "durationMs": 15
+    },
+    {
+      "method": "POST",
+      "status": 503,
+      "contentType": "application/json",
+      "durationMs": 17
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json",
+      "durationMs": 79
+    },
+    {
+      "method": "POST",
+      "status": 503,
+      "contentType": "application/json",
+      "durationMs": 69
+    }
+  ],
+  "sourceReport": "/private/var/folders/pf/m64md8314pxbld9qtxtwxsrm0000gn/T/openlabs-managed-browser-1797838068798.json",
+  "labTokenUsed": false,
+  "sandboxStarted": false,
+  "lifecycleEnabled": false
+}

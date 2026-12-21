@@ -213,6 +213,80 @@ def copy_existing_code_server_password(client: Any) -> None:
         raise RuntimeError("clipboard_verification_failed")
 
 
+def copy_application_access_key(env_file: str) -> None:
+    """Copy only the configured local app key; never print or persist it."""
+    values = _load_env_file(env_file)
+    key = values.get("VSCODE_SESSION_ACCESS_KEY", "")
+    if not re.fullmatch(r"[a-f0-9]{64}", key):
+        raise RuntimeError("application_access_key_invalid")
+    try:
+        subprocess.run(["/usr/bin/pbcopy"], input=key.encode(), check=True)
+        copied = subprocess.run(["/usr/bin/pbpaste"], capture_output=True, check=True).stdout == key.encode()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError("application_access_key_clipboard_failed") from error
+    finally:
+        key = ""
+        values.clear()
+    if not copied:
+        raise RuntimeError("application_access_key_clipboard_unverified")
+
+
+def copy_gateway_access_password(env_file: str) -> None:
+    """Copy the existing gateway password only after an explicit local request."""
+    values = _load_env_file(env_file)
+    password = values.get("VSCODE_GATEWAY_ACCESS_PASSWORD", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", password):
+        raise RuntimeError("gateway_password_invalid")
+    try:
+        subprocess.run(["/usr/bin/pbcopy"], input=password.encode(), check=True)
+        copied = subprocess.run(["/usr/bin/pbpaste"], capture_output=True, check=True).stdout == password.encode()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError("gateway_password_clipboard_failed") from error
+    finally:
+        password = ""
+        values.clear()
+    if not copied:
+        raise RuntimeError("gateway_password_clipboard_unverified")
+
+
+def _handle_product_action_requests(client: Any, env_file: str, state_dir: Path) -> None:
+    """Handle one-shot password-copy requests without another Lab Token prompt."""
+    actions = {
+        "copy-gateway-password": lambda: copy_gateway_access_password(env_file),
+        "copy-code-server-password": lambda: copy_existing_code_server_password(client),
+    }
+    for name, action in actions.items():
+        request = state_dir / f"{name}.request"
+        claimed = state_dir / f"{name}.claimed"
+        done = state_dir / f"{name}.done"
+        if not request.exists() or done.exists():
+            continue
+        try:
+            os.replace(request, claimed)
+        except FileNotFoundError:
+            continue
+        try:
+            action()
+            fd = os.open(done, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.close(fd)
+            _notify_operator(
+                "AI Builder L1: password copied",
+                f"Paste the password in the current {name.replace('-', ' ')} prompt. It was not displayed.",
+            )
+            print(f"PRODUCT_ACTION_COMPLETE: {name}; clipboard only.", flush=True)
+        except Exception:
+            _write_controller_result(
+                state_dir,
+                "failed",
+                failure_stage=f"{name}_copy",
+                failure_reason="credential_copy_failed",
+            )
+            _request_watchdog_stop(state_dir)
+            print(f"PRODUCT_ACTION_FAILED: {name}; sanitized failure; stop requested.", flush=True)
+        finally:
+            claimed.unlink(missing_ok=True)
+
+
 def _watchdog_loop(
     client: Any,
     state_dir: Path,
@@ -942,6 +1016,7 @@ def launch_local_vite(
     diagnostic_file: str | None = None,
     initial_preview_url: str | None = None,
     initial_preview_expires_at: str | None = None,
+    lifecycle_enabled: bool = True,
 ) -> subprocess.Popen:
     file_env = _load_env_file(env_file)
     if "OPENLABS_TOKEN" in file_env:
@@ -982,7 +1057,7 @@ def launch_local_vite(
         {
             "OPENLABS_TOKEN": token,
             "OPENLABS_EXPECTED_SANDBOX_CREATED_AT": EXPECTED,
-            "OPENLABS_SANDBOX_LIFECYCLE_ENABLED": "true",
+            "OPENLABS_SANDBOX_LIFECYCLE_ENABLED": "true" if lifecycle_enabled else "false",
             "OPENLABS_ALLOW_NEW_SANDBOX": "false",
             "OPENLABS_CODE_SERVER_AUTH_ENABLED": "true",
             "OPENLABS_CODE_SERVER_AUTH_MODE": "password",
@@ -1444,18 +1519,76 @@ def _run_automatic_setup(
             separators=(",", ":"),
         )
     )
-    _request_watchdog_stop(state_dir)
     return hostname, expires_at, initial_preview_url
 
 
-def _control_loop(token: str, env_file: str | None, state_dir: Path, budget_seconds: int, reserve_seconds: int) -> int:
+def _prepare_browser_authorization(env_file: str, state_dir: Path, local_preflight: bool = False) -> subprocess.Popen:
+    values = _load_env_file(env_file)
+    origin = values["VSCODE_SESSION_ORIGIN"]
+    vite = launch_local_vite("", env_file, lifecycle_enabled=False)
+    record_owned_process(state_dir, vite, "vite-process.json", Path(__file__).resolve().parent.parent / "excalidraw-app")
+    runner = None
+    try:
+        _wait_for_https(vite, origin, values["VSCODE_GATEWAY_CONTROL_CA_FILE"], timeout=30)
+        copy_application_access_key(env_file)
+        runner = subprocess.Popen(
+            ["node", "scripts/deployment-feasibility/openlabs-ab-experiment.cjs",
+             "--managed", "--origin", origin, "--state-dir", str(state_dir)] + (["--local-preflight"] if local_preflight else []),
+            stdin=subprocess.PIPE if local_preflight else sys.stdin,
+        )
+        if local_preflight:
+            runner.stdin.write(values["VSCODE_SESSION_ACCESS_KEY"].encode() + b"\n")
+            runner.stdin.close()
+        _notify_operator("AI Builder L1: authorize local whiteboard", "Paste the application key into the new Chrome authorization page and submit. Sandbox startup waits for confirmation.")
+        deadline = time.monotonic() + 600
+        while time.monotonic() < deadline:
+            if runner.poll() is not None:
+                raise RuntimeError("browser_authorization_runner_exited")
+            receipt = state_dir / "browser-authorized.json"
+            if receipt.exists() and json.loads(receipt.read_text()).get("authorized") is True:
+                break
+            time.sleep(0.25)
+        else:
+            raise RuntimeError("browser_authorization_timeout")
+        vite.terminate()
+        vite.wait(timeout=10)
+        if _load_env_file(env_file).get("VSCODE_SESSION_ACCESS_KEY") != values["VSCODE_SESSION_ACCESS_KEY"]:
+            raise RuntimeError("application_key_changed_during_preflight")
+        vite = launch_local_vite("", env_file, lifecycle_enabled=False)
+        record_owned_process(state_dir, vite, "vite-process.json", Path(__file__).resolve().parent.parent / "excalidraw-app")
+        _wait_for_https(vite, origin, values["VSCODE_GATEWAY_CONTROL_CA_FILE"], timeout=30)
+        (state_dir / "browser-auth-recheck").touch(mode=0o600)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            if (state_dir / "browser-restart-authorized").exists():
+                print("BROWSER_AUTH_PREFLIGHT_OK: same context authorized before and after restart; access key unchanged.", flush=True)
+                return runner
+            if runner.poll() is not None:
+                raise RuntimeError("browser_restart_authorization_failed")
+            time.sleep(0.25)
+        raise RuntimeError("browser_restart_authorization_timeout")
+    except BaseException:
+        if runner is not None and runner.poll() is None:
+            runner.terminate()
+            runner.wait(timeout=10)
+        raise
+    finally:
+        vite.terminate()
+        vite.wait(timeout=10)
+        (state_dir / "vite-process.json").unlink(missing_ok=True)
+
+
+def _control_loop(token: str, env_file: str | None, state_dir: Path, budget_seconds: int, reserve_seconds: int, browser_runner: bool = False) -> int:
     client = OpenLabs(token)
     if not env_file:
         raise RuntimeError("local_gateway_configuration_incomplete")
     validate_local_services(env_file)
+    runner = _prepare_browser_authorization(env_file, state_dir) if browser_runner else None
     try:
         initial = _snapshot(client)
     except Exception:
+        if runner is not None and runner.poll() is None:
+            runner.terminate()
         _write_controller_result(
             state_dir, "failed", failure_stage="initial_identity_status"
         )
@@ -1463,11 +1596,15 @@ def _control_loop(token: str, env_file: str | None, state_dir: Path, budget_seco
     _write_controller_result(state_dir, "preflight_checked", sandbox=initial)
     print(json.dumps(initial, ensure_ascii=False))
     if initial["state"] not in {"stopped", "started"}:
+        if runner is not None and runner.poll() is None:
+            runner.terminate()
         _write_controller_result(
             state_dir, "failed", failure_stage="sandbox_state"
         )
         raise RuntimeError("unexpected_sandbox_state")
     if not isinstance(initial["remainingSeconds"], int) or initial["remainingSeconds"] < budget_seconds:
+        if runner is not None and runner.poll() is None:
+            runner.terminate()
         _write_controller_result(
             state_dir, "failed", failure_stage="remaining_quota"
         )
@@ -1476,6 +1613,8 @@ def _control_loop(token: str, env_file: str | None, state_dir: Path, budget_seco
     watchdog = start_watchdog(token, state_dir, budget_seconds, reserve_seconds)
     try:
         _wait_watchdog_ready(watchdog, state_dir)
+        if runner is not None and runner.poll() is not None:
+            raise RuntimeError("authorized_browser_exited_before_start")
     except Exception:
         _request_watchdog_stop(state_dir)
         while watchdog.poll() is None:
@@ -1493,18 +1632,56 @@ def _control_loop(token: str, env_file: str | None, state_dir: Path, budget_seco
             + "; expiresAt="
             + expires_at
         )
+        values = _load_env_file(env_file)
+        board_origin = values.get("VSCODE_SESSION_ORIGIN", "")
+        values.clear()
+        copy_application_access_key(env_file)
+        if not browser_runner and not _open_whiteboard_in_chrome(board_origin):
+            raise RuntimeError("whiteboard_open_failed")
+        if browser_runner:
+            (state_dir / "browser-services-ready").touch(mode=0o600)
+        _write_controller_result(state_dir, "product_acceptance_ready", services_ready=True)
+        _notify_operator(
+            "AI Builder L1: whiteboard ready",
+            "Complete application access in Chrome, then click Vs once. If a gateway or code-server password prompt appears, tell Codex which prompt is shown; the controller will copy the existing password without another Lab Token.",
+        )
+        print(
+            "PRODUCT_ACCEPTANCE_READY: Chrome opened; application access key is on the clipboard. "
+            "Services remain running. Product password requests are handled by the existing controller; "
+            "the watchdog starts shutdown at the 10-minute mark.",
+            flush=True,
+        )
     except Exception:
+        try:
+            existing = json.loads(
+                (state_dir / "controller-result.json").read_text(encoding="utf-8")
+            )
+        except (OSError, json.JSONDecodeError):
+            existing = {}
+        if existing.get("stage") != "failed":
+            _write_controller_result(
+                state_dir, "failed", failure_stage="product_acceptance_handoff"
+            )
         _request_watchdog_stop(state_dir)
-        print("AUTOMATIC_SETUP_FAILED: sanitized stage recorded; stop requested.")
+        print("AUTOMATIC_SETUP_FAILED: sanitized stage recorded; stop requested.", flush=True)
 
     try:
         while watchdog.poll() is None:
+            if runner is not None and runner.poll() is not None:
+                _request_watchdog_stop(state_dir)
+            _handle_product_action_requests(client, env_file, state_dir)
             time.sleep(1)
     except KeyboardInterrupt:
         _request_watchdog_stop(state_dir)
         while watchdog.poll() is None:
             time.sleep(1)
     result_code = watchdog.wait(timeout=5) if watchdog.poll() is None else watchdog.returncode
+    if runner is not None and runner.poll() is None:
+        runner.terminate()
+        try:
+            runner.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            runner.kill()
     if result_code == 0:
         print("WATCHDOG_RESULT: STOP_CONFIRMED by identity-pinned GET.")
     elif result_code == 5:
@@ -1564,6 +1741,8 @@ def _simulate_launch(state_dir: Path, budget_seconds: int, reserve_seconds: int,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", help="Optional local Vite configuration file; must not contain Lab Token")
+    parser.add_argument("--browser-runner", action="store_true", help="Run the existing Playwright browser collector under this controller")
+    parser.add_argument("--local-preflight", action="store_true", help="Check local browser authorization and element creation without a Lab Token or cloud operations")
     parser.add_argument("--budget-seconds", type=int, default=MAX_BUDGET_SECONDS)
     parser.add_argument("--reserve-seconds", type=int, default=MIN_SHUTDOWN_RESERVE_SECONDS)
     parser.add_argument("--watchdog-worker", action="store_true", help=argparse.SUPPRESS)
@@ -1604,6 +1783,16 @@ def main() -> int:
     if state_dir.exists():
         print("CONTROLLER_ABORTED: prior watchdog state exists; reconcile by GET before another run.", file=sys.stderr)
         return 2
+    if args.local_preflight:
+        state_dir = _new_runtime_dir()
+        try:
+            runner = _prepare_browser_authorization(args.env_file, state_dir, local_preflight=True)
+            return runner.wait(timeout=15)
+        except Exception:
+            print("LOCAL_PREFLIGHT_FAILED: see redacted browser report; no cloud operations.", file=sys.stderr)
+            return 1
+        finally:
+            shutil.rmtree(state_dir, ignore_errors=True)
     _notify_operator(
         "AI Builder L1: Lab Token required",
         "Enter the Lab Token once at the hidden prompt in this Terminal. "
@@ -1615,13 +1804,14 @@ def main() -> int:
         return 2
     state_dir = _new_runtime_dir()
     try:
-        return _control_loop(token, args.env_file, state_dir, args.budget_seconds, args.reserve_seconds)
+        options = {"browser_runner": True} if args.browser_runner else {}
+        return _control_loop(token, args.env_file, state_dir, args.budget_seconds, args.reserve_seconds, **options)
     except Exception:
         print("CONTROLLER_FAILED: sanitized failure; credential and response body omitted.", file=sys.stderr)
         return 1
     finally:
         token = ""
-        if not (state_dir / "watchdog.json").exists():
+        if state_dir.exists() and not (state_dir / "watchdog.json").exists():
             try:
                 _persist_experiment_result(
                     state_dir,

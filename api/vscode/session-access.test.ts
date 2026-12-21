@@ -82,6 +82,19 @@ afterEach(() => {
 });
 
 describe("deployed editor session access", () => {
+  it("checks browser authorization with a read-only GET while lifecycle is disabled", async () => {
+    vi.stubEnv("OPENLABS_SANDBOX_LIFECYCLE_ENABLED", "false");
+    const probe = { method: "GET", query: { access: "status" } };
+    expect((await request(probe)).status).toBe(401);
+    expect((await request(probe, { cookie: "invalid=value" })).status).toBe(401);
+    const cookie = await sessionCookie();
+    const authorized = await request(probe, { cookie });
+    expect(authorized.status).toBe(200);
+    expect(authorized.body).toEqual({ authorized: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(authorized.headers.get("Cache-Control")).toBe("no-store");
+  });
+
   it.each(["open", "refresh"])(
     "fails closed for a Vercel Preview missing access variables before %s",
     async (action) => {

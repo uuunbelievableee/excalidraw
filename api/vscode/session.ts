@@ -122,6 +122,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     ) {
       return res.status(403).json({ error: "access_denied" });
     }
+    if (req.query?.access === "status" && req.method === "GET") {
+      return access.hasSession(req.headers?.cookie)
+        ? res.status(200).json({ authorized: true })
+        : res.status(401).json({ error: "access_required" });
+    }
     if (accessPage && (req.method === "GET" || req.method === "POST")) {
       if (req.method === "POST") {
         if (!isContentType(req, "application/x-www-form-urlencoded")) {

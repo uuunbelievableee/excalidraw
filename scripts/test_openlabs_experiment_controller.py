@@ -30,6 +30,36 @@ def wait_for_phase(state_file: Path, phases: set[str], timeout: float = 6.0) -> 
 
 
 class DetachedWatchdogTests(unittest.TestCase):
+    def test_managed_runner_exit_requests_watchdog_stop(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import openlabs_experiment_controller as controller
+        for exit_code in (0, 1):
+            with self.subTest(exit_code=exit_code), tempfile.TemporaryDirectory() as temp:
+                runtime = Path(temp)
+                watchdog = Mock(pid=1234, returncode=0)
+                watchdog.poll.side_effect = [None, 0, 0]
+                runner = Mock()
+                runner.poll.side_effect = [None, exit_code, exit_code]
+                order = []
+                with (
+                    patch.object(controller, "OpenLabs"),
+                    patch.object(controller, "validate_local_services"),
+                    patch.object(controller, "_snapshot", return_value={"state": "stopped", "remainingSeconds": 10800}),
+                    patch.object(controller, "start_watchdog", return_value=watchdog),
+                    patch.object(controller, "_wait_watchdog_ready", side_effect=lambda *a: order.append("ready")),
+                    patch.object(controller, "_run_automatic_setup", side_effect=lambda *a: (order.append("setup") or ("fixture.test", "2030-01-01", "unused"))),
+                    patch.object(controller, "_load_env_file", return_value={"VSCODE_SESSION_ORIGIN": "https://localhost:3000"}),
+                    patch.object(controller, "copy_application_access_key"),
+                    patch.object(controller, "_notify_operator"),
+                    patch.object(controller, "_handle_product_action_requests"),
+                    patch.object(controller, "_prepare_browser_authorization", side_effect=lambda *a: (order.append("authorized") or runner)),
+                    patch.object(controller, "_request_watchdog_stop") as stop,
+                    patch.object(controller.time, "sleep"),
+                ):
+                    self.assertEqual(controller._control_loop("plk_fixture", "fixture.env", runtime, 900, 300, True), 0)
+                    stop.assert_called_once_with(runtime)
+                self.assertEqual(order, ["authorized", "ready", "setup"])
+
     def test_control_loop_accepts_automatic_setup_result(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         import openlabs_experiment_controller as controller

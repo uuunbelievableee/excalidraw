@@ -190,6 +190,18 @@ const vscodeSessionApiPlugin = (
             return;
           }
 
+          if (
+            requestUrl.searchParams.get("access") === "status" &&
+            requestUrl.searchParams.size === 1 &&
+            req.method === "GET"
+          ) {
+            if (access.hasSession(req.headers.cookie)) {
+              respond(200, { authorized: true });
+            } else {
+              respond(401, { error: "access_required" });
+            }
+            return;
+          }
           const accessPage = requestUrl.searchParams.get("access") === "1";
           if (accessPage) {
             if (requestUrl.searchParams.size !== 1) {
