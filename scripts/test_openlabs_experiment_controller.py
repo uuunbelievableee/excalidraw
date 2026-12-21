@@ -1086,5 +1086,23 @@ class ResumeConfirmationDiagnosticsTests(unittest.TestCase):
             self.assertEqual(record["failureReason"], "unexpected_error")
 
 
+class MappingProbeBudgetTests(unittest.TestCase):
+    def test_short_worker_profile_does_not_change_normal_run_limits(self):
+        from contextlib import redirect_stderr
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import openlabs_experiment_controller as controller
+        for worker, budget, reserve, accepted in [(True,300,180,True), (False,300,180,False), (True,300,120,False), (True,600,300,True)]:
+            with self.subTest(worker=worker,budget=budget,reserve=reserve), tempfile.TemporaryDirectory() as directory:
+                argv=["controller","--budget-seconds",str(budget),"--reserve-seconds",str(reserve),"--state-dir",directory]+(["--watchdog-worker"] if worker else [])
+                with patch.object(sys,"argv",argv), patch.object(controller,"_watchdog_worker",return_value=0) as run, redirect_stderr(StringIO()):
+                    if accepted:
+                        self.assertEqual(controller.main(),0)
+                        run.assert_called_once()
+                    else:
+                        with self.assertRaises(SystemExit) as error:controller.main()
+                        self.assertEqual(error.exception.code,2)
+                        run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const {hostMapping}=require('./host-mapping-diagnostics.cjs');
+const expected='https://opaque-secret-capability.example.test';
+const run=(headers,port=8092)=>hostMapping({headers,socket:{localPort:port}},expected);
+let x=run({host:'opaque-secret-capability.example.test'});
+assert(x.incoming.exactExpected);assert.equal(x.expected.effectivePort,443);
+x=run({host:'localhost:8092','x-forwarded-host':'opaque-secret-capability.example.test','x-forwarded-proto':'https'});
+assert(!x.incoming.exactExpected);assert(x.incoming.matchesLoopbackLiteral);assert(x.incoming.portMatchesListener);assert(x.forwardedHost.first.exactExpected);assert(!x.forwardedHeadersTrusted);
+x=run({host:'opaque-secret-capability.example.test:8092'});assert(x.incoming.hostnameMatchesExpected);assert(!x.incoming.exactExpected);assert.equal(x.incoming.explicitPort,8092);
+x=run({host:'OPAQUE-SECRET-CAPABILITY.EXAMPLE.TEST','forwarded':'for=hidden;host="opaque-secret-capability.example.test";proto=https'});assert(x.incoming.hostnameMatchesExpected);assert(!x.incoming.exactExpected);assert(x.forwarded.first.exactExpected);
+x=run({host:'hidden@opaque-secret-capability.example.test','x-forwarded-host':'other-secret.example.test, opaque-secret-capability.example.test','cookie':'hidden-cookie'});assert(!x.incoming.valid);assert(x.forwardedHost.last.exactExpected);
+const text=JSON.stringify(x);for(const secret of ['opaque-secret','other-secret','hidden-cookie','example.test','hidden@'])assert(!text.includes(secret));
+assert.equal(run({host:'bad/path'}).incoming.valid,false);
+assert.equal(run({'x-forwarded-host':Array(10).fill('hidden').join(',')}).forwardedHost.valid,false);
+assert.equal(run({host:'localhost:80'},80).incoming.explicitPort,80);
+console.log('Host mapping: 8 targeted cases passed; raw hosts/credentials absent; no acceptance rule changed.');

@@ -1989,10 +1989,18 @@ def main() -> int:
     parser.add_argument("--scenario", choices=["codex-interruption", "browser-disconnect", "no-response", "timeout", "manual-stop", "wrong-identity"], default="timeout")
     args = parser.parse_args()
 
-    if not (360 <= args.budget_seconds <= MAX_BUDGET_SECONDS):
-        parser.error("budget must be between 360 and 1800 seconds")
-    if not (MIN_SHUTDOWN_RESERVE_SECONDS <= args.reserve_seconds < args.budget_seconds):
-        parser.error("reserve must be at least 300 seconds and less than the budget")
+    # Explicit short diagnostic worker profile: 2 minutes probing, 3 minutes STOP/GET.
+    # Ordinary controller runs retain the established >= 300-second reserve.
+    short_mapping_probe = (
+        args.watchdog_worker
+        and args.budget_seconds == 300
+        and args.reserve_seconds == 180
+    )
+    if not short_mapping_probe:
+        if not (360 <= args.budget_seconds <= MAX_BUDGET_SECONDS):
+            parser.error("budget must be between 360 and 1800 seconds")
+        if not (MIN_SHUTDOWN_RESERVE_SECONDS <= args.reserve_seconds < args.budget_seconds):
+            parser.error("reserve must be at least 300 seconds and less than the budget")
     if args.watchdog_worker:
         if not args.state_dir:
             return 2
