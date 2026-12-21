@@ -1,0 +1,87 @@
+{
+  "execution": {
+    "fixedIdentity": "2026-12-14T18:35:59.828644+00:00",
+    "budgetSeconds": 600,
+    "reserveSeconds": 300,
+    "codeServerAuthChanged": false,
+    "previewConfigChanged": false,
+    "phase": "finished",
+    "initialGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 1857,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8943
+    },
+    "watchdogReady": true,
+    "watchdogPid": 12941,
+    "runtimeDirectory": "/private/tmp/ai-builder-openlabs-watchdog-80580ffed806159f",
+    "startedAt": "2026-12-21T17:19:34.339959+00:00",
+    "runningGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "started",
+      "usedSeconds": 1859,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8941
+    },
+    "validHttp": {
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "probeMarker": true,
+      "documentMarker": true,
+      "redirectStatuses": [],
+      "elapsedMs": 1145
+    },
+    "validHealth": {
+      "status": 200,
+      "probeMarker": true,
+      "fixedBody": true
+    },
+    "validWebSocket": {
+      "httpStatus": 101,
+      "opened": true,
+      "fixedEcho": true,
+      "probeMarker": true
+    },
+    "negativeHttp": "not_executed_no_trusted_credential_construction_method",
+    "negativeWebSocket": "not_executed_no_trusted_credential_construction_method",
+    "accessControlConclusion": "insufficient_evidence_no_authentication_switch",
+    "watchdogExitCode": 0,
+    "watchdogArchives": [
+      "/private/tmp/ai-builder-openlabs-diagnostics/experiment-result-20261221T171956774424Z.json"
+    ],
+    "finalGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 1873,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8927
+    }
+  },
+  "independentWatchdog": {
+    "recordedAt": "2026-12-21T17:19:56.774330Z",
+    "sandboxCreatedAt": "2026-12-14T18:35:59.828644+00:00",
+    "budgetSeconds": 600,
+    "reserveSeconds": 300,
+    "watchdogResult": "stop_confirmed",
+    "stopAttempted": true,
+    "observedStarted": true,
+    "finalGet": {
+      "observedAt": "2026-12-21T17:19:56.772527Z",
+      "identityMatchesPinned": true,
+      "state": "stopped",
+      "usedSeconds": 1873,
+      "limitSeconds": 10800,
+      "remainingSeconds": 8927
+    },
+    "finalGetError": null,
+    "controller": {
+      "stage": "not_recorded"
+    },
+    "localServicesStopped": {
+      "vite": true,
+      "gateway": true
+    }
+  },
+  "usageDeltaSeconds": 16
+}
