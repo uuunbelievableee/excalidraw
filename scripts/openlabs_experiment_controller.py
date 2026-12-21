@@ -35,7 +35,7 @@ from urllib.parse import urlsplit
 from openlabs_runtime import EXPECTED, OpenLabs
 from openlabs_session_gateway_probe import ProbeFailure, run_comparison
 
-MAX_BUDGET_SECONDS = 900
+MAX_BUDGET_SECONDS = 1800
 MIN_SHUTDOWN_RESERVE_SECONDS = 300
 POLL_SECONDS = 2
 RUNTIME_PREFIX = "ai-builder-openlabs-watchdog-"
@@ -411,6 +411,7 @@ def _handle_product_action_requests(client: Any, env_file: str, state_dir: Path)
     for action, message in {
         "drag-element": "Drag the VS Code element border to a new position on the whiteboard. This is the only action needed now.",
         "resize-element": "Select the VS Code element and drag a corner handle to resize it. This is the only action needed now.",
+        "manual-acceptance": "Terminal automation paused. Keep this Chrome open and manually create/run hello.py in VS Code. Tell Codex the actual result. The independent shutdown deadline remains active.",
     }.items():
         request = state_dir / f"{action}.request"
         if request.exists():
@@ -1860,7 +1861,7 @@ def _control_loop(token: str, env_file: str | None, state_dir: Path, budget_seco
         print(
             "PRODUCT_ACCEPTANCE_READY: Chrome opened; application access key is on the clipboard. "
             "Services remain running. Product password requests are handled by the existing controller; "
-            "the watchdog starts shutdown at the 10-minute mark.",
+            f"the watchdog starts shutdown at the {(budget_seconds - reserve_seconds) // 60}-minute mark.",
             flush=True,
         )
     except Exception:
@@ -1955,7 +1956,7 @@ def main() -> int:
     parser.add_argument("--env-file", help="Optional local Vite configuration file; must not contain Lab Token")
     parser.add_argument("--browser-runner", action="store_true", help="Run the existing Playwright browser collector under this controller")
     parser.add_argument("--local-preflight", action="store_true", help="Check local browser authorization and element creation without a Lab Token or cloud operations")
-    parser.add_argument("--budget-seconds", type=int, default=MAX_BUDGET_SECONDS)
+    parser.add_argument("--budget-seconds", type=int, default=900)
     parser.add_argument("--reserve-seconds", type=int, default=MIN_SHUTDOWN_RESERVE_SECONDS)
     parser.add_argument("--watchdog-worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--simulate-worker", action="store_true", help=argparse.SUPPRESS)
@@ -1965,7 +1966,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if not (360 <= args.budget_seconds <= MAX_BUDGET_SECONDS):
-        parser.error("budget must be between 360 and 900 seconds")
+        parser.error("budget must be between 360 and 1800 seconds")
     if not (MIN_SHUTDOWN_RESERVE_SECONDS <= args.reserve_seconds < args.budget_seconds):
         parser.error("reserve must be at least 300 seconds and less than the budget")
     if args.watchdog_worker:

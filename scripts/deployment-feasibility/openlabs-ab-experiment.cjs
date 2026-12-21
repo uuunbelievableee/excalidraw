@@ -1372,11 +1372,15 @@ async function managedRun(origin, stateDir, localPreflight = false) {
     fs.writeFileSync(path.join(directory, "open-terminal.request"), "", { mode: 0o600 });
     process.stderr.write("Chrome: open the integrated terminal to run hello.py.\n");
     const terminal = frame.locator(".xterm-helper-textarea").last();
+    report.operation = "terminal_ready";
     await terminal.waitFor({ timeout: 60000 });
-    await terminal.fill("python3 hello.py");
+    report.operation = "terminal_type_hello";
+    await terminal.fill("python3 -c \"from pathlib import Path; p=Path('hello.py'); p.exists() or p.write_text('print(\\\"hello from rebuilt OpenLabs\\\")\\n')\" && python3 hello.py");
     await terminal.press("Enter");
+    report.operation = "observe_python_output";
     await frame.locator(".xterm-screen").getByText("hello from rebuilt OpenLabs", { exact: false }).waitFor({ timeout: 30000 });
     report.pythonOutputObserved = true;
+    report.operation = "ctrl_c";
     await terminal.fill("python3 -u -c \"import time; print('__L1_RUNNING__'); time.sleep(300)\"; printf '\\n__L1_INTERRUPTED:%s__\\n' \"$?\"");
     await terminal.press("Enter");
     await frame.locator(".xterm-screen").getByText("__L1_RUNNING__", { exact: true }).waitFor({ timeout: 30000 });
@@ -1395,6 +1399,7 @@ async function managedRun(origin, stateDir, localPreflight = false) {
       return matches.at(-1)[1];
     };
     const beforeReload = await fileDigest();
+    report.operation = "drag_resize";
     await page.keyboard.press("Escape");
     await page.bringToFront();
     const beforeDrag = await page.getByTestId("vscode-embed").boundingBox();
@@ -1411,6 +1416,7 @@ async function managedRun(origin, stateDir, localPreflight = false) {
       return box && (Math.abs(box.width - before.width) > 10 || Math.abs(box.height - before.height) > 10);
     }, beforeResize, { timeout: 90000 });
     report.resizeConfirmed = true;
+    report.operation = "reload_persistence";
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByTestId("vscode-embed").waitFor({ timeout: 30000 });
     await frame.locator(".monaco-workbench").waitFor({ timeout: 60000 });
@@ -1419,9 +1425,48 @@ async function managedRun(origin, stateDir, localPreflight = false) {
     assert.equal(report.fileRetainedAfterReload, true);
     report.editorWebSocket101 = capture.wsRows.some((row) => row.origin !== "whiteboard-origin" && row.handshakeStatus === 101);
     assert.equal(report.editorWebSocket101, true);
-  } catch {
-    report.failure = "browser_acceptance_failed_see_component_diagnostics";
-    process.exitCode = 1;
+  } catch (error) {
+    report.automationException = {
+      name: error instanceof Error ? error.name : "unknown",
+      message: safeConsoleMessage(error instanceof Error ? error.message : "automation_failed", new Map([["*", "redacted-origin"]])),
+      operation: report.operation || report.phase || "browser_setup",
+    };
+    const editorSocketHealthy = capture?.wsRows.some((row) => row.origin !== "whiteboard-origin" && row.handshakeStatus === 101 && !row.closed && !row.frameError);
+    const page = browser?.contexts()[0]?.pages()[0];
+    const workbenchVisible = report.editorLoaded && page && await page.frameLocator('iframe[data-testid="vscode-preview-iframe"]').locator(".monaco-workbench").isVisible().catch(() => false);
+    if (!localPreflight && workbenchVisible && editorSocketHealthy && !fs.existsSync(path.join(directory, "stop.request"))) {
+      report.phase = "manual_functional_acceptance";
+      report.automationFailed = true;
+      await page.bringToFront();
+      fs.writeFileSync(path.join(directory, "manual-acceptance.request"), "", { mode: 0o600 });
+      persist();
+      let screenshotNumber = 0;
+      while (fs.existsSync(directory) && !fs.existsSync(path.join(directory, "stop.request"))) {
+        const evidenceRequest = path.join(directory, "manual-evidence.request");
+        if (fs.existsSync(evidenceRequest)) {
+          fs.unlinkSync(evidenceRequest);
+          const target = reportPath.replace(/\.json$/, `-manual-${++screenshotNumber}.png`);
+          await page.getByTestId("vscode-embed").screenshot({ path: target });
+          fs.chmodSync(target, 0o600);
+          (report.manualScreenshots ||= []).push(target);
+        }
+        const completion = path.join(directory, "manual-complete.json");
+        if (fs.existsSync(completion)) {
+          const receipt = JSON.parse(fs.readFileSync(completion, "utf8"));
+          report.manualResults = Object.fromEntries(["python", "ctrlC", "filePersistence", "drag", "resize"].map((key) => [key, receipt[key] === true]));
+          report.manualResultsSource = "user-confirmed product acceptance";
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      if (!report.manualResults || !Object.values(report.manualResults).every(Boolean)) {
+        report.failure = "manual_acceptance_incomplete";
+        process.exitCode = 1;
+      }
+    } else {
+      report.failure = "browser_acceptance_failed_see_component_diagnostics";
+      process.exitCode = 1;
+    }
   } finally {
     clearInterval(interval);
     persist();

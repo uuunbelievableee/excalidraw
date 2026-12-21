@@ -1,0 +1,167 @@
+{
+  "mode": "controller-managed",
+  "lifecycleRequestsByRunner": 0,
+  "componentDiagnostics": [
+    {
+      "requestId": "a1cad8ce7331435289de171dbd74d5b8",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "a1cad8ce7331435289de171dbd74d5b8",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "a1cad8ce7331435289de171dbd74d5b8",
+      "event": "request_failed",
+      "reason": "http_failure",
+      "httpStatus": 503
+    },
+    {
+      "requestId": "8d31829c0fa24767a9039a4cb1f9d400",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "8d31829c0fa24767a9039a4cb1f9d400",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "8d31829c0fa24767a9039a4cb1f9d400",
+      "event": "iframe_rendered"
+    },
+    {
+      "requestId": "18c2f93cffc549f39b2b6c66d0bd3760",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "18c2f93cffc549f39b2b6c66d0bd3760",
+      "event": "request_cancelled"
+    },
+    {
+      "requestId": "18c2f93cffc549f39b2b6c66d0bd3760",
+      "event": "iframe_rendered"
+    }
+  ],
+  "failure": null,
+  "localPreflightOnly": false,
+  "applicationAuthorizationConfirmed": true,
+  "phase": "manual_functional_acceptance",
+  "beforeCreation": {
+    "toolbarVisible": true,
+    "embedCount": 0
+  },
+  "preflightSessionStatus": 503,
+  "afterCreation": {
+    "embedCount": 1,
+    "iframeCount": 0,
+    "statusText": "VS Code 服务暂不可用，请稍后重新打开此元素。启动并连接编辑器\nVS Code 服务暂不可用，请稍后重新打开此元素。",
+    "sceneSaved": true
+  },
+  "applicationAuthorizationSurvivedRestart": true,
+  "applicationAuthorizationConfirmedOnRunningServices": true,
+  "gatewayLoginCompleted": true,
+  "editorLoaded": true,
+  "operation": "observe_python_output",
+  "automationException": {
+    "name": "TimeoutError",
+    "message": "locator.waitFor: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('iframe[data-testid=\"vscode-preview-iframe\"]').contentFrame().locator('.xterm-screen').getByText('hello from rebuilt OpenLabs') to be visible\u001b[22m\n",
+    "operation": "observe_python_output"
+  },
+  "automationFailed": true,
+  "manualResults": {
+    "python": true,
+    "ctrlC": true,
+    "filePersistence": true,
+    "drag": true,
+    "resize": true
+  },
+  "manualResultsSource": "user-confirmed product acceptance",
+  "sourceReport": "/var/folders/pf/m64md8314pxbld9qtxtwxsrm0000gn/T/openlabs-managed-browser-1797842065534.json",
+  "editorWebSockets": [
+    {
+      "origin": "external-origin",
+      "path": "/[redacted]",
+      "handshakeStatus": 101,
+      "framesSent": 439,
+      "framesReceived": 611,
+      "closed": true,
+      "frameError": false
+    },
+    {
+      "origin": "external-origin",
+      "path": "/[redacted]",
+      "handshakeStatus": null,
+      "framesSent": 176,
+      "framesReceived": 149,
+      "closed": true,
+      "frameError": false
+    },
+    {
+      "origin": "external-origin",
+      "path": "/[redacted]",
+      "handshakeStatus": null,
+      "framesSent": 740,
+      "framesReceived": 1310,
+      "closed": true,
+      "frameError": false
+    },
+    {
+      "origin": "external-origin",
+      "path": "/[redacted]",
+      "handshakeStatus": null,
+      "framesSent": 758,
+      "framesReceived": 708,
+      "closed": true,
+      "frameError": false
+    },
+    {
+      "origin": "external-origin",
+      "path": "/[redacted]",
+      "handshakeStatus": null,
+      "framesSent": 730,
+      "framesReceived": 1442,
+      "closed": false,
+      "frameError": false
+    },
+    {
+      "origin": "external-origin",
+      "path": "/[redacted]",
+      "handshakeStatus": null,
+      "framesSent": 888,
+      "framesReceived": 792,
+      "closed": false,
+      "frameError": false
+    }
+  ],
+  "workbenchResources": [
+    {
+      "path": "/[redacted]/static/out/vs/code/browser/workbench/workbench.js",
+      "status": 200,
+      "contentType": "text/javascript",
+      "durationMs": 72758,
+      "startedAt": 1797842199939
+    },
+    {
+      "path": "/[redacted]/static/out/vs/code/browser/workbench/workbench.js",
+      "status": 200,
+      "contentType": "text/javascript",
+      "durationMs": 6507,
+      "startedAt": 1797842345615
+    },
+    {
+      "path": "/[redacted]/static/out/vs/code/browser/workbench/workbench.js",
+      "status": 200,
+      "contentType": "text/javascript",
+      "durationMs": 99432,
+      "startedAt": 1797842794655
+    }
+  ],
+  "acceptanceSource": {
+    "workbench": "runner DOM plus user observation",
+    "editorWebSocket": "browser network/CDP capture",
+    "python": "user confirmation plus terminal screenshot",
+    "ctrlC": "user confirmation",
+    "filePersistence": "user confirmation after browser refresh",
+    "drag": "user confirmation",
+    "resize": "user confirmation"
+  }
+}
