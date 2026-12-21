@@ -1,0 +1,24 @@
+{
+  "result": "insufficient_evidence",
+  "reason": "official_missing_invalid_preview_credential_test_method_not_documented_in_reviewed_sources",
+  "officialClient": {
+    "url": "https://openlabs.live/openlabs_sandbox.py",
+    "bytes": 7203,
+    "version": "0.1.1",
+    "sha256": "1e723e079af6618a9d631d96d07dd32b618ec9c32ff3aca679f6178a9c926183",
+    "matchesRepositoryCopy": true
+  },
+  "realProbeExecuted": false,
+  "sandboxStarted": false,
+  "sandboxManagementRequestsSent": 0,
+  "freshStoppedGetPerformed": false,
+  "authModeChanged": false,
+  "signedPreviewEnablementRecommended": false,
+  "archivedFinalGet": {
+    "source": "milestones/l1-same-site-gateway/local-functional-20261221/stop-result.json",
+    "observedAt": "2026-12-21T08:53:39.303250Z",
+    "state": "stopped",
+    "remainingSeconds": 8965,
+    "historicalOnly": true
+  }
+}
