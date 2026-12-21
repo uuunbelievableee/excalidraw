@@ -176,11 +176,14 @@ const resolvePreviewUrl = (
 export const VscodeEmbed = ({
   elementId,
   sessionEndpoint,
+  initialRequest,
 }: {
   elementId: string;
   sessionEndpoint: string;
+  initialRequest?: SessionRequest;
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
+  const initialRequestRef = useRef(initialRequest);
   const lastRequestId = useRef<string | null>(null);
   // Keep the preview capability in runtime state; the scene stores sessionEndpoint.
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -239,18 +242,24 @@ export const VscodeEmbed = ({
           throw new Error("invalid_endpoint");
         }
 
-        const request = requestVscodeSessionOnce(
-          ownerWindow,
-          endpoint.href,
-          elementId,
-          action,
-          trigger,
-          activeRequestId,
-        );
+        const request =
+          (action === "open" &&
+            trigger === "user_open" &&
+            initialRequestRef.current) ||
+          requestVscodeSessionOnce(
+            ownerWindow,
+            endpoint.href,
+            elementId,
+            action,
+            trigger,
+            activeRequestId,
+          );
         activeRequestId = request.requestId;
         lastRequestId.current = request.requestId;
         activeRequestPending = true;
         const response = await request.result;
+        if (initialRequestRef.current === request)
+          initialRequestRef.current = undefined;
         activeHttpStatus = response.status;
         activeRequestPending = false;
         if (cancelled) {
@@ -376,8 +385,9 @@ export const VscodeEmbed = ({
     };
 
     void requestSession(
-      attempt?.action ?? "refresh",
-      attempt?.trigger ?? "component_mount",
+      attempt?.action ?? (initialRequestRef.current ? "open" : "refresh"),
+      attempt?.trigger ??
+        (initialRequestRef.current ? "user_open" : "component_mount"),
     );
 
     return () => {

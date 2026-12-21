@@ -30,6 +30,61 @@ const pendingSession = () => {
 };
 
 describe("VscodeEmbed session requests", () => {
+  it("reuses the explicit toolbar open across StrictMode and restores with refresh", async () => {
+    const session = pendingSession();
+    const initialRequest = requestVscodeSessionOnce(
+      window,
+      "/api/vscode/session",
+      "toolbar-open",
+      "open",
+      "user_open",
+    );
+    const view = render(
+      <StrictMode>
+        <VscodeEmbed
+          elementId="toolbar-open"
+          sessionEndpoint="/api/vscode/session"
+          initialRequest={initialRequest}
+        />
+      </StrictMode>,
+    );
+    await act(async () => session.resolve());
+    await waitFor(() =>
+      expect(view.queryAllByTestId("vscode-preview-iframe")).toHaveLength(1),
+    );
+    expect(session.fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(session.fetch.mock.calls[0][1]!.body as string)).toEqual({
+      action: "open",
+    });
+    view.unmount();
+    session.fetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: "ready",
+          provider: "same-site-gateway",
+          previewUrl: "https://editor.example.test/",
+          expiresAt: new Date(Date.now() + 600000).toISOString(),
+        }),
+        { status: 200 },
+      ),
+    );
+    const restored = render(
+      <VscodeEmbed
+        elementId="toolbar-open"
+        sessionEndpoint="/api/vscode/session"
+      />,
+    );
+    await waitFor(() => expect(session.fetch).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(session.fetch.mock.calls[1][1]!.body as string)).toEqual({
+      action: "refresh",
+    });
+    await waitFor(() =>
+      expect(restored.queryAllByTestId("vscode-preview-iframe")).toHaveLength(
+        1,
+      ),
+    );
+  });
+
   it("renders both subscribers sharing one successful response with one body read", async () => {
     const session = pendingSession();
     const view = render(

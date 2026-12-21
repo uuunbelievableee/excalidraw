@@ -150,7 +150,10 @@ import "./index.scss";
 
 import { ExcalidrawPlusPromoBanner } from "./components/ExcalidrawPlusPromoBanner";
 import { AppSidebar } from "./components/AppSidebar";
-import { VscodeEmbed } from "./components/VscodeEmbed";
+import {
+  VscodeEmbed,
+  requestVscodeSessionOnce,
+} from "./components/VscodeEmbed";
 
 import type { CollabAPI } from "./collab/Collab";
 
@@ -378,6 +381,9 @@ const initializeScene = async (opts: {
 const ExcalidrawWrapper = () => {
   const excalidrawAPI = useExcalidrawAPI();
   const appContainerRef = useRef<HTMLDivElement>(null);
+  const vscodeInitialRequests = useRef(
+    new Map<string, ReturnType<typeof requestVscodeSessionOnce>>(),
+  );
 
   const handleAddVscode = useCallback(() => {
     const ownerWindow = appContainerRef.current?.ownerDocument.defaultView;
@@ -404,6 +410,18 @@ const ExcalidrawWrapper = () => {
       link: sessionEndpoint,
       customData: { aiBuilderVscode: true },
     });
+
+    // Only an explicit toolbar click opens a sandbox. Scene restoration refreshes.
+    const request = requestVscodeSessionOnce(
+      ownerWindow,
+      sessionEndpoint,
+      element.id,
+      "open",
+      "user_open",
+    );
+    vscodeInitialRequests.current.set(element.id, request);
+    const release = () => vscodeInitialRequests.current.delete(element.id);
+    void request.result.then(release, release);
 
     excalidrawAPI.updateScene({
       elements: [...excalidrawAPI.getSceneElementsIncludingDeleted(), element],
@@ -1102,6 +1120,7 @@ const ExcalidrawWrapper = () => {
               key={element.id}
               elementId={element.id}
               sessionEndpoint={element.link ?? ""}
+              initialRequest={vscodeInitialRequests.current.get(element.id)}
             />
           ) : null
         }

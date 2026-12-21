@@ -124,7 +124,7 @@ if python3 -c 'import socket; s=socket.socket(); s.settimeout(1); result=s.conne
   exit 1
 fi
 mkdir -p "$HOME/.local/state"
-exec "$binary" --bind-addr 0.0.0.0:8080 --auth ${authFlag} "$HOME" \\
+exec "$binary" --bind-addr 0.0.0.0:8080 --auth ${authFlag} --disable-workspace-trust "$HOME" \\
   >>"$HOME/.local/state/code-server-$version.log" 2>&1
 `;
 };
