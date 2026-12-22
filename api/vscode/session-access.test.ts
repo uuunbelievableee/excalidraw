@@ -86,7 +86,9 @@ describe("deployed editor session access", () => {
     vi.stubEnv("OPENLABS_SANDBOX_LIFECYCLE_ENABLED", "false");
     const probe = { method: "GET", query: { access: "status" } };
     expect((await request(probe)).status).toBe(401);
-    expect((await request(probe, { cookie: "invalid=value" })).status).toBe(401);
+    expect((await request(probe, { cookie: "invalid=value" })).status).toBe(
+      401,
+    );
     const cookie = await sessionCookie();
     const authorized = await request(probe, { cookie });
     expect(authorized.status).toBe(200);
@@ -297,5 +299,119 @@ describe("deployed editor session access", () => {
       ).status,
     ).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("ticket editor launch", () => {
+  const handle = "a".repeat(64);
+  const ticket = "b".repeat(64);
+  const iframe = {
+    "sec-fetch-site": "same-origin",
+    "sec-fetch-dest": "iframe",
+  };
+  const fixtureUrl = "https://editor.example.net/?capability=fixture-opaque";
+  const setupTicket = () => {
+    for (const [key, value] of Object.entries({
+      VSCODE_SESSION_PROVIDER: "openlabs-internal-proxy",
+      OPENLABS_PROXY_ENTRY_MODE: "ticket",
+      OPENLABS_CODE_SERVER_AUTH_MODE: "password",
+      OPENLABS_SIGNED_PREVIEW_AUTH_ENABLED: "false",
+      OPENLABS_WATCHDOG_READY: "true",
+      OPENLABS_RUN_ID: "a".repeat(32),
+      OPENLABS_RUN_STOP_AT: new Date(Date.now() + 600000).toISOString(),
+    }))
+      vi.stubEnv(key, value);
+  };
+  it("rejects an anonymous launch and a script fetch before calling OpenLabs", async () => {
+    setupTicket();
+    const launch = { method: "GET", query: { launch: handle } };
+    expect((await request(launch, iframe)).status).toBe(401);
+    const cookie = await sessionCookie();
+    expect(
+      (await request(launch, { cookie, ...iframe, "sec-fetch-dest": "empty" }))
+        .status,
+    ).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("returns only a session-bound navigation locator and redirects a matching iframe to the short-lived ticket", async () => {
+    setupTicket();
+    let binding: string | undefined;
+    const actions: string[] = [];
+    const preview = {
+      url: fixtureUrl,
+      port: 8092,
+      expiresAtMs: Date.now() + 300000,
+    };
+    fetchMock.mockImplementation(async (url, options) => {
+      if (String(url).endsWith("/sandbox"))
+        return Response.json({ sandbox: { createdAt, state: "started" } });
+      if (String(url).endsWith("/sandbox/exec")) {
+        const { command } = JSON.parse(String(options?.body));
+        if (command.startsWith("test -f"))
+          return Response.json({ exitCode: 0, result: "ready" });
+        const value = /b64decode\('([A-Za-z0-9+/=]+)'\)/.exec(
+          command.replaceAll("'\\''", "'"),
+        )?.[1];
+        if (!value) throw Error("unexpected command");
+        const parsed = JSON.parse(Buffer.from(value, "base64").toString());
+        actions.push(parsed.action);
+        if (parsed.action === "inspect") {
+          binding = parsed.editorSession.binding;
+          return Response.json({
+            exitCode: 0,
+            result: JSON.stringify({
+              state: "ready",
+              preview,
+              launchId: handle,
+            }),
+          });
+        }
+        if (
+          parsed.action === "launch" &&
+          parsed.editorSession.binding === binding &&
+          parsed.launchId === handle
+        )
+          return Response.json({
+            exitCode: 0,
+            result: JSON.stringify({
+              state: "ticket",
+              url: fixtureUrl,
+              ticket,
+            }),
+          });
+        return Response.json({
+          exitCode: 0,
+          result: JSON.stringify({ state: "unavailable" }),
+        });
+      }
+      throw Error("unexpected operation");
+    });
+    const cookie = await sessionCookie();
+    const response = await request({}, { cookie });
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      provider: "openlabs-ticket",
+      previewUrl: `${origin}/api/vscode/session?launch=${handle}`,
+    });
+    expect(JSON.stringify(response.body)).not.toContain(ticket);
+    expect(JSON.stringify(response.body)).not.toContain(fixtureUrl);
+    const other = await sessionCookie();
+    const launch = { method: "GET", query: { launch: handle } };
+    expect((await request(launch, { ...iframe, cookie: other })).status).toBe(
+      503,
+    );
+    const redirected = await request(launch, { ...iframe, cookie });
+    expect(redirected.status).toBe(303);
+    expect(redirected.headers.get("Location")).toBe(
+      `${fixtureUrl}&_l1_entry=${ticket}`,
+    );
+    expect(redirected.body).toBe("");
+    expect(actions).toEqual(["inspect", "launch", "launch"]);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, opt]) =>
+          String(url).endsWith("/sandbox") && opt?.method === "POST",
+      ),
+    ).toHaveLength(0);
   });
 });

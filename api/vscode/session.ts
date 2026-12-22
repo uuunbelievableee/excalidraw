@@ -9,6 +9,10 @@ import {
 } from "./session-service.js";
 import type { SessionFailureStage } from "./session-service.js";
 import { getVscodeSessionProvider } from "./provider.js";
+import {
+  redeemInternalProxyLaunch,
+  type EditorSessionIdentity,
+} from "./internal-proxy-client.js";
 
 type ApiRequest = {
   method?: string;
@@ -93,6 +97,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     env.VSCODE_SESSION_ACCESS_KEY !== undefined ||
     accessEnvironment.VSCODE_SESSION_ORIGIN !== undefined;
   const accessPage = req.query?.access === "1";
+  let editorSession: EditorSessionIdentity | undefined;
   if (gated) {
     const access = createSessionAccess(accessEnvironment);
     if (
@@ -123,6 +128,33 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     ) {
       return res.status(403).json({ error: "access_denied" });
     }
+    if (req.query?.launch !== undefined) {
+      if (
+        req.method !== "GET" ||
+        typeof req.query.launch !== "string" ||
+        !/^[a-f0-9]{64}$/.test(req.query.launch) ||
+        Object.keys(req.query).length !== 1
+      )
+        return res.status(400).json({ error: "invalid_request" });
+      const identity = access.sessionIdentity(req.headers?.cookie);
+      if (!identity) return res.status(401).json({ error: "access_required" });
+      if (
+        req.headers?.["sec-fetch-site"] !== "same-origin" ||
+        req.headers?.["sec-fetch-dest"] !== "iframe"
+      )
+        return res.status(403).json({ error: "access_denied" });
+      try {
+        const location = await redeemInternalProxyLaunch(
+          env,
+          identity,
+          req.query.launch,
+        );
+        res.setHeader("Location", location);
+        return res.status(303).send("");
+      } catch {
+        return res.status(503).json({ error: "session_unavailable" });
+      }
+    }
     if (req.query?.access === "status" && req.method === "GET") {
       return access.hasSession(req.headers?.cookie)
         ? res.status(200).json({ authorized: true })
@@ -152,7 +184,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         );
     }
     if (req.method === "POST") {
-      if (!access.hasSession(req.headers?.cookie)) {
+      editorSession = access.sessionIdentity(req.headers?.cookie) ?? undefined;
+      if (!editorSession) {
         return res.status(401).json({ error: "access_required" });
       }
       if (!isContentType(req, "application/json")) {
@@ -181,16 +214,21 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const result = await handleVscodeSessionRequest(
     req.method,
     req.body,
-    getVscodeSessionProvider(env, undefined, (timing) => {
-      console.warn(
-        "VSCODE_SESSION_TIMING " +
-          JSON.stringify({
-            requestId: requestContext.requestId,
-            trigger: requestContext.trigger,
-            ...timing,
-          }),
-      );
-    }),
+    getVscodeSessionProvider(
+      env,
+      undefined,
+      (timing) => {
+        console.warn(
+          "VSCODE_SESSION_TIMING " +
+            JSON.stringify({
+              requestId: requestContext.requestId,
+              trigger: requestContext.trigger,
+              ...timing,
+            }),
+        );
+      },
+      editorSession,
+    ),
     (event) => logSessionDiagnostic("failure", event),
     requestContext,
   );

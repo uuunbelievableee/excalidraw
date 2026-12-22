@@ -20,10 +20,13 @@ export type ProxyTimingEvent = {
     | "editor_check"
     | "inspect"
     | "apply"
+    | "launch"
     | "preview_signing";
   durationMs: number;
   outcome: "completed" | "failed";
 };
+
+export type EditorSessionIdentity = { binding: string; expiresAtMs: number };
 
 export type ManagedProxyRun = {
   runId: string;
@@ -91,6 +94,7 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
     private readonly run: ManagedProxyRun,
     fetchImpl?: typeof fetch,
     private readonly timing?: (event: ProxyTimingEvent) => void,
+    private readonly editorSession?: EditorSessionIdentity,
   ) {
     super(token, fetchImpl);
   }
@@ -129,7 +133,7 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
     throw new Error("installation_forbidden");
   }
 
-  private async ensureRuntime() {
+  private async ensureRuntime(allowUpload = true) {
     this.assertActive();
     if (this.directory) {
       return;
@@ -145,6 +149,7 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
       ),
     );
     if (probe.result !== "ready") {
+      if (!allowUpload) throw new Error("runtime_unavailable");
       await this.measure("runtime_upload", async () => {
         await this.executeFixedCommand(`umask 077; mkdir -p ${staging}`, {
           timeout: 5,
@@ -176,17 +181,28 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
     this.directory = directory;
   }
   protected async remote(
-    action: "editor" | "editor_check" | "inspect" | "apply",
+    action: "editor" | "editor_check" | "inspect" | "apply" | "launch",
     extra: Record<string, unknown> = {},
   ) {
-    await this.ensureRuntime();
+    await this.ensureRuntime(action !== "launch");
     this.assertActive();
     const claimId =
       typeof extra.claimId === "string"
         ? extra.claimId
         : randomBytes(16).toString("hex");
     const encoded = Buffer.from(
-      JSON.stringify({ ...this.run, action, ...extra, claimId }),
+      JSON.stringify({
+        ...this.run,
+        action,
+        ...extra,
+        claimId,
+        ...(this.editorSession
+          ? {
+              editorSession: this.editorSession,
+              sandboxCreatedAt: PINNED_SANDBOX,
+            }
+          : {}),
+      }),
     ).toString("base64");
     const file = `${this.directory}/request-${randomBytes(16).toString(
       "hex",
@@ -275,20 +291,68 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
       throw new Error("proxy_lease_unavailable");
     }
     const preview = receipt.preview as Record<string, unknown>;
+    if (this.editorSession) {
+      if (
+        typeof receipt.launchId !== "string" ||
+        !/^[a-f0-9]{64}$/.test(receipt.launchId)
+      )
+        throw new Error("launch_unavailable");
+      return {
+        url: `${this.run.parentOrigin}/api/vscode/session?launch=${receipt.launchId}`,
+        port: 8092,
+        expiresAt: new Date(
+          Math.min(Number(preview.expiresAtMs), this.editorSession.expiresAtMs),
+        ).toISOString(),
+      };
+    }
     return {
       url: preview.url,
       port: 8092,
       expiresAt: new Date(Number(preview.expiresAtMs)).toISOString(),
     };
   }
+  async redeemLaunch(launchId: string) {
+    if (!this.editorSession || !/^[a-f0-9]{64}$/.test(launchId))
+      throw new Error("launch_unavailable");
+    const result = await this.getSandbox();
+    const sandbox = result?.sandbox as Record<string, unknown> | undefined;
+    if (sandbox?.createdAt !== PINNED_SANDBOX || sandbox.state !== "started")
+      throw new Error("launch_unavailable");
+    const receipt = await this.remote("launch", { launchId });
+    if (
+      receipt.state !== "ticket" ||
+      typeof receipt.ticket !== "string" ||
+      !/^[a-f0-9]{64}$/.test(receipt.ticket) ||
+      !isSafePreviewUrl(receipt.url)
+    )
+      throw new Error("launch_unavailable");
+    // Only append our own one-use gateway parameter. Preserve the opaque official URL exactly.
+    const url = new URL(receipt.url);
+    if (
+      url.hash ||
+      url.searchParams.has("_l1_entry") ||
+      !["", "/"].includes(url.pathname)
+    )
+      throw new Error("launch_unavailable");
+    return `${receipt.url}${receipt.url.includes("?") ? "&" : "?"}_l1_entry=${
+      receipt.ticket
+    }`;
+  }
 }
 
-export const createInternalProxyProvider = (
+const internalProxyClient = (
   env: Record<string, string | undefined>,
   fetchImpl?: typeof fetch,
   timing?: (event: ProxyTimingEvent) => void,
+  session?: EditorSessionIdentity,
 ) => {
+  const mode = env.OPENLABS_PROXY_ENTRY_MODE ?? "password";
   if (
+    (mode !== "password" && mode !== "ticket") ||
+    (mode === "ticket" &&
+      (!session ||
+        !/^[\w-]{43}$/.test(session.binding) ||
+        session.expiresAtMs <= Date.now())) ||
     env.OPENLABS_EXPECTED_SANDBOX_CREATED_AT !== PINNED_SANDBOX ||
     env.OPENLABS_ALLOW_NEW_SANDBOX !== "false" ||
     env.OPENLABS_CODE_SERVER_AUTH_MODE !== "password" ||
@@ -298,13 +362,39 @@ export const createInternalProxyProvider = (
   ) {
     throw new Error("internal_proxy_configuration_invalid");
   }
-  return createOpenLabsSessionProvider(
-    new InternalProxyClient(
-      env.OPENLABS_TOKEN ?? "",
-      readManagedProxyRun(env),
-      fetchImpl,
-      timing,
-    ),
+  return new InternalProxyClient(
+    env.OPENLABS_TOKEN ?? "",
+    readManagedProxyRun(env),
+    fetchImpl,
+    timing,
+    mode === "ticket" ? session : undefined,
+  );
+};
+
+export const redeemInternalProxyLaunch = (
+  env: Record<string, string | undefined>,
+  session: EditorSessionIdentity,
+  launchId: string,
+  fetchImpl?: typeof fetch,
+) => {
+  if (
+    env.VSCODE_SESSION_PROVIDER !== "openlabs-internal-proxy" ||
+    env.OPENLABS_PROXY_ENTRY_MODE !== "ticket"
+  )
+    throw new Error("launch_unavailable");
+  return internalProxyClient(env, fetchImpl, undefined, session).redeemLaunch(
+    launchId,
+  );
+};
+
+export const createInternalProxyProvider = (
+  env: Record<string, string | undefined>,
+  fetchImpl?: typeof fetch,
+  timing?: (event: ProxyTimingEvent) => void,
+  session?: EditorSessionIdentity,
+): import("./session-service.js").VscodeSessionProvider => {
+  const provider = createOpenLabsSessionProvider(
+    internalProxyClient(env, fetchImpl, timing, session),
     PINNED_SANDBOX,
     true,
     false,
@@ -312,4 +402,16 @@ export const createInternalProxyProvider = (
     undefined,
     8092,
   );
+  if (env.OPENLABS_PROXY_ENTRY_MODE !== "ticket") return provider;
+  return {
+    async open(context) {
+      return { ...(await provider.open(context)), provider: "openlabs-ticket" };
+    },
+    async refresh(context) {
+      return {
+        ...(await provider.refresh(context)),
+        provider: "openlabs-ticket",
+      };
+    },
+  };
 };

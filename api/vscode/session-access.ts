@@ -49,6 +49,36 @@ export const createSessionAccess = (environment: NodeJS.ProcessEnv) => {
       .update(`ai-builder/editor/v1\n${origin}\n${payload}`)
       .digest("base64url");
 
+  const sessionIdentity = (header: unknown) => {
+    if (typeof header !== "string" || header.length > 8192) {
+      return null;
+    }
+    const cookies = header
+      .split(/;\s*/)
+      .filter((value) => value.startsWith(`${COOKIE}=`));
+    if (cookies.length !== 1) {
+      return null;
+    }
+    const match = /^(\d{1,12})\.([\w-]{22})\.([\w-]{43})$/.exec(
+      cookies[0].slice(COOKIE.length + 1),
+    );
+    if (!match) {
+      return null;
+    }
+    const [, expires, nonce, signature] = match;
+    const remaining = Number(expires) - Math.floor(Date.now() / 1000);
+    if (
+      remaining <= 0 ||
+      remaining > SESSION_SECONDS ||
+      !equal(signature, sign(`${expires}.${nonce}`))
+    )
+      return null;
+    return {
+      binding: sign(`editor-launch\n${expires}.${nonce}`),
+      expiresAtMs: Number(expires) * 1000,
+    };
+  };
+
   return {
     permitsHost: (host: unknown) => host === new URL(origin).host,
     permitsOrigin: (requestOrigin: unknown) => requestOrigin === origin,
@@ -73,29 +103,7 @@ export const createSessionAccess = (environment: NodeJS.ProcessEnv) => {
         payload,
       )}; Path=/; Max-Age=${SESSION_SECONDS}; Secure; HttpOnly; SameSite=Strict`;
     },
-    hasSession(header: unknown): boolean {
-      if (typeof header !== "string" || header.length > 8192) {
-        return false;
-      }
-      const cookies = header
-        .split(/;\s*/)
-        .filter((value) => value.startsWith(`${COOKIE}=`));
-      if (cookies.length !== 1) {
-        return false;
-      }
-      const match = /^(\d{1,12})\.([\w-]{22})\.([\w-]{43})$/.exec(
-        cookies[0].slice(COOKIE.length + 1),
-      );
-      if (!match) {
-        return false;
-      }
-      const [, expires, nonce, signature] = match;
-      const remaining = Number(expires) - Math.floor(Date.now() / 1000);
-      return (
-        remaining > 0 &&
-        remaining <= SESSION_SECONDS &&
-        equal(signature, sign(`${expires}.${nonce}`))
-      );
-    },
+    sessionIdentity,
+    hasSession: (header: unknown) => sessionIdentity(header) !== null,
   };
 };

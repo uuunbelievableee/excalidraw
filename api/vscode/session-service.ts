@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 export type VscodeSessionAction = "open" | "refresh";
 
 export type VscodeSession = {
-  provider: "mock" | "openlabs" | "local-code-server" | "same-site-gateway";
+  provider:
+    | "mock"
+    | "openlabs"
+    | "local-code-server"
+    | "same-site-gateway"
+    | "openlabs-ticket";
   previewUrl: string;
   expiresAt: string;
 };
@@ -173,7 +178,8 @@ const isValidSession = (value: unknown): value is VscodeSession => {
     value.provider === "mock" ||
     value.provider === "openlabs" ||
     value.provider === "local-code-server" ||
-    value.provider === "same-site-gateway";
+    value.provider === "same-site-gateway" ||
+    value.provider === "openlabs-ticket";
   const isSafeUrl =
     value.provider === "local-code-server"
       ? isSafeLocalCodeServerPreviewUrl(value.previewUrl)

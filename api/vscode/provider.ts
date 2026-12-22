@@ -1,6 +1,7 @@
 import {
   createInternalProxyProvider,
   type ProxyTimingEvent,
+  type EditorSessionIdentity,
 } from "./internal-proxy-client.js";
 import {
   OpenLabsSandboxClient,
@@ -43,8 +44,14 @@ export const getVscodeSessionProvider = (
   environment: Record<string, string | undefined>,
   fetchImpl?: typeof fetch,
   timing?: (event: ProxyTimingEvent) => void,
+  session?: EditorSessionIdentity,
 ): VscodeSessionProvider => {
   const mode = environment.VSCODE_SESSION_PROVIDER ?? "mock";
+  if (
+    environment.OPENLABS_PROXY_ENTRY_MODE === "ticket" &&
+    mode !== "openlabs-internal-proxy"
+  )
+    return unavailableProvider;
   const hasInitialPreview =
     environment.OPENLABS_INITIAL_PREVIEW_URL !== undefined ||
     environment.OPENLABS_INITIAL_PREVIEW_EXPIRES_AT !== undefined;
@@ -102,7 +109,12 @@ export const getVscodeSessionProvider = (
 
   if (mode === "openlabs-internal-proxy") {
     try {
-      return createInternalProxyProvider(environment, fetchImpl, timing);
+      return createInternalProxyProvider(
+        environment,
+        fetchImpl,
+        timing,
+        session,
+      );
     } catch {
       return unavailableProvider;
     }

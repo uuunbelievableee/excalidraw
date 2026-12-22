@@ -43,6 +43,25 @@ class PrivateLeaseTests(unittest.TestCase):
             results=list(executor.map(lambda _:self.inspect(),range(8)))
         self.assertEqual(sum(r['state']=='claim' for r in results),1)
         self.assertEqual(sum(r.get('reason')=='lease_busy' for r in results),7)
+    def test_ticket_launch_is_bound_to_session_run_and_lease(self):
+        identity={'binding':'x'*43,'expiresAtMs':500_000}
+        config=runtime.private_read(self.root/'config.json');config.update({'entryMode':'ticket','origin':'https://official.example.com','expiresAtMs':700_000});runtime.atomic(self.root/'config.json',config)
+        def action(name,**extra):return runtime.run({**self.request,'action':name,'editorSession':identity,'sandboxCreatedAt':runtime.PINNED_SANDBOX,**extra})
+        ready=action('inspect');handle=ready['launchId']
+        self.assertEqual(action('inspect')['launchId'],handle)
+        with self.assertRaises(ValueError):action('launch',launchId=handle,editorSession={**identity,'binding':'y'*43})
+        with self.assertRaises(ValueError):action('launch',launchId=handle,sandboxCreatedAt='wrong')
+        with self.assertRaises(ValueError):action('launch',launchId=handle,runId='b'*32)
+        issued=action('launch',launchId=handle);self.assertEqual(issued['state'],'ticket')
+        import hashlib
+        ticket_file=self.root/('ticket-'+hashlib.sha256(issued['ticket'].encode()).hexdigest()+'.json')
+        record=runtime.private_read(ticket_file)
+        self.assertEqual(record['binding'],identity['binding']);self.assertEqual(record['sandboxCreatedAt'],runtime.PINNED_SANDBOX)
+        self.assertEqual(record['expiresAtMs'],130_000);self.assertNotIn(issued['ticket'],ticket_file.read_text())
+        self.assertNotEqual(action('launch',launchId=handle)['ticket'],issued['ticket'])
+        with patch.object(runtime,'owned',return_value=False):
+            with self.assertRaises(ValueError):action('launch',launchId=handle)
+
     def test_refresh_cannot_start_or_replace_proxy(self):
         with patch.object(runtime,'owned',return_value=False):
             self.assertEqual(self.inspect()['reason'],'proxy_not_ready')

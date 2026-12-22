@@ -110,7 +110,12 @@ export const requestVscodeSessionOnce = (
 
 type SessionResponse = {
   status: "ready";
-  provider: "mock" | "openlabs" | "local-code-server" | "same-site-gateway";
+  provider:
+    | "mock"
+    | "openlabs"
+    | "local-code-server"
+    | "same-site-gateway"
+    | "openlabs-ticket";
   previewUrl: string;
   expiresAt: string;
 };
@@ -126,7 +131,8 @@ const isSessionResponse = (value: unknown): value is SessionResponse => {
     (session.provider === "mock" ||
       session.provider === "openlabs" ||
       session.provider === "local-code-server" ||
-      session.provider === "same-site-gateway") &&
+      session.provider === "same-site-gateway" ||
+      session.provider === "openlabs-ticket") &&
     typeof session.previewUrl === "string" &&
     typeof session.expiresAt === "string"
   );
@@ -140,6 +146,18 @@ const resolvePreviewUrl = (
   try {
     const url = ownerWindow.document.createElement("a");
     url.href = previewUrl;
+    if (provider === "openlabs-ticket") {
+      const parsed = new URL(url.href);
+      return parsed.origin === ownerWindow.location.origin &&
+        parsed.protocol === "https:" &&
+        parsed.pathname === "/api/vscode/session" &&
+        /^\?launch=[a-f0-9]{64}$/.test(parsed.search) &&
+        !parsed.hash &&
+        !parsed.username &&
+        !parsed.password
+        ? { url: parsed.href }
+        : { url: null, reason: "preview_url_rejected" };
+    }
     const isSameOriginLocalPreview =
       ownerWindow.location.protocol === "http:" &&
       url.origin === ownerWindow.location.origin;
@@ -329,6 +347,8 @@ export const VscodeEmbed = ({
             ? "模拟服务已连接；未启动云端编辑器。"
             : data.provider === "local-code-server"
             ? "本地认证网关已连接；请依次完成网关与 code-server 的密码验证。"
+            : data.provider === "openlabs-ticket"
+            ? "已授权，正在加载云端编辑器。"
             : data.provider === "same-site-gateway"
             ? "受保护网关已连接；请先完成网关访问验证，再使用 code-server 密码登录。"
             : "OpenLabs 预览已返回；正在加载云端编辑器。",

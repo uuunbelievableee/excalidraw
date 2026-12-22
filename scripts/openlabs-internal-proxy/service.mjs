@@ -41,11 +41,14 @@ function createAuthorityPolicy(publicOrigin) {
 
 import http from "node:http";
 import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
 const configPath=process.argv[2];
 function readConfig(){
   const stat=fs.lstatSync(configPath);
   if(!stat.isFile() || stat.isSymbolicLink() || (stat.mode&0o777)!==0o600)throw Error('private_config_invalid');
   const next=JSON.parse(fs.readFileSync(configPath,'utf8'));
+  if(![undefined,"password","ticket"].includes(next.entryMode))throw Error("entry_mode_invalid");
   if(!/^[a-f0-9]{32}$/.test(next.runId) || !Number.isFinite(next.stopAtMs) || next.stopAtMs<=Date.now() || !Number.isFinite(next.expiresAtMs) || next.expiresAtMs<=Date.now())throw Error('lease_expired');
   if(!Array.isArray(next.parentOrigins)||next.parentOrigins.length!==1)throw Error('parent_invalid');
   const parent=new URL(next.parentOrigins[0]);
@@ -57,11 +60,11 @@ let cfg=readConfig();
 let expectedOrigin=cfg.origin; let authorityPolicy=createAuthorityPolicy(expectedOrigin);
 function refreshConfig(){
   const next=readConfig();
-  if(next.runId!==cfg.runId || next.stopAtMs!==cfg.stopAtMs || next.password!==PASSWORD || JSON.stringify(next.parentOrigins)!==JSON.stringify(appOrigins))throw Error('run_mismatch');
+  if(next.runId!==cfg.runId || next.stopAtMs!==cfg.stopAtMs || next.password!==PASSWORD || (next.entryMode||"password")!==(cfg.entryMode||"password") || JSON.stringify(next.parentOrigins)!==JSON.stringify(appOrigins))throw Error('run_mismatch');
   if(next.origin!==expectedOrigin){sessions.clear();loginChallenges.clear();}
   cfg=next;expectedOrigin=next.origin;authorityPolicy=createAuthorityPolicy(expectedOrigin);
 }
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 const GATEWAY_HOST = "0.0.0.0";
 const GATEWAY_PORT = 8092;
@@ -134,11 +137,11 @@ const cookieValue = (header) =>
 
 const isAuthorized = (req) => {
   const sessionId = cookieValue(req.headers.cookie);
-  const expiresAt = sessionId ? sessions.get(sessionId) : undefined;
-  if (!sessionId || !expiresAt) {
+  const session = sessionId ? sessions.get(sessionId) : undefined;
+  if (!sessionId || !session) {
     return false;
   }
-  if (expiresAt <= Date.now()) {
+  if (session.expiresAt <= Date.now()) {
     sessions.delete(sessionId);
     return false;
   }
@@ -256,7 +259,7 @@ const handleLogin = (req, res) => {
     }
 
     const sessionId = randomBytes(32).toString("base64url");
-    sessions.set(sessionId, Date.now() + SESSION_TTL_MS);
+    sessions.set(sessionId, {expiresAt: Math.min(Date.now() + SESSION_TTL_MS, cfg.stopAtMs, cfg.expiresAtMs)});
     res.statusCode = 303;
     secureHeaders(res);
     res.setHeader(
@@ -276,6 +279,91 @@ const handleLogin = (req, res) => {
     }
   });
 };
+
+const PINNED_SANDBOX = "2026-12-14T18:35:59.828644+00:00";
+
+function privateFile(file) {
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o777) !== 0o600 || stat.size > 65536) throw Error("private_file_invalid");
+  return fs.readFileSync(file);
+}
+
+function consumeTicket(ticket) {
+  if (cfg.entryMode !== "ticket" || !/^[a-f0-9]{64}$/.test(ticket)) throw Error("ticket_invalid");
+  const digest = createHash("sha256").update(ticket).digest("hex");
+  const grant = path.join(path.dirname(configPath), `ticket-${digest}.json`);
+  const consumed = `${grant}.consumed-${randomBytes(8).toString("hex")}`;
+  // Rename is atomic on the same private filesystem, including concurrent requests.
+  fs.renameSync(grant, consumed);
+  try {
+    const record = JSON.parse(privateFile(consumed));
+    const now = Date.now();
+    if (record.runId !== cfg.runId || record.sandboxCreatedAt !== PINNED_SANDBOX || record.origin !== expectedOrigin || record.parentOrigin !== appOrigins[0] || !/^[A-Za-z0-9_-]{43}$/.test(record.binding) || !Number.isSafeInteger(record.expiresAtMs) || record.expiresAtMs <= now || record.expiresAtMs > Math.min(now+30000,cfg.stopAtMs,cfg.expiresAtMs,record.sessionExpiresAtMs) || !Number.isSafeInteger(record.sessionExpiresAtMs)) throw Error("ticket_invalid");
+    return record;
+  } finally { fs.unlinkSync(consumed); }
+}
+
+function readEditorPassword() {
+  const config = privateFile(path.join(os.homedir(), ".config/code-server/config.yaml"));
+  const manifest = JSON.parse(privateFile(path.join(os.homedir(), ".local/state/ai-builder-init/authentication.json")));
+  if (createHash("sha256").update(config).digest("hex") !== manifest.configSHA256) throw Error("editor_config_unverified");
+  const lines = config.toString("utf8").split("\n");
+  if (!lines.includes("auth: password") || !lines.includes("bind-addr: 0.0.0.0:8080")) throw Error("editor_auth_unverified");
+  const password = JSON.parse(lines.find(line => line.startsWith("password: ")).slice(10));
+  if (typeof password !== "string" || password.length < 32 || password.length > 256) throw Error("editor_password_invalid");
+  return password;
+}
+
+function editorRequest(method, requestPath, body, cookie) {
+  return new Promise((resolve,reject) => {
+    const headers = {Host: "127.0.0.1:8080"};
+    if (body) Object.assign(headers, {"Content-Type":"application/x-www-form-urlencoded", "Content-Length":Buffer.byteLength(body)});
+    if (cookie) headers.Cookie = cookie;
+    const request = http.request({hostname:CODE_SERVER_HOST,port:CODE_SERVER_PORT,method,path:requestPath,headers,timeout:2000}, response => {
+      const chunks=[]; let length=0;
+      response.on("data", chunk => { length+=chunk.length; if(length>1048576) response.destroy(Error("editor_response_large")); else chunks.push(chunk); });
+      response.on("error",reject);
+      response.on("end",()=>resolve({status:response.statusCode,headers:response.headers,body:Buffer.concat(chunks).toString("utf8")}));
+    });
+    request.on("timeout",()=>request.destroy(Error("editor_request_timeout")));
+    request.on("error",reject);
+    request.end(body);
+  });
+}
+
+async function verifiedEditorCookie() {
+  const response=await editorRequest("POST","/login",new URLSearchParams({password:readEditorPassword()}).toString());
+  const cookies=(response.headers["set-cookie"]||[]).filter(value=>value.startsWith("code-server-session="));
+  if (![302,303].includes(response.status)||cookies.length!==1) throw Error("editor_login_failed");
+  const cookie=cookies[0].split(";",1)[0];
+  if (!/^code-server-session=[!-~]{1,4096}$/.test(cookie)||/[;,\s]/.test(cookie)) throw Error("editor_cookie_invalid");
+  let health=await editorRequest("GET","/",undefined,cookie);
+  for(let i=0;i<3&&[302,303].includes(health.status);i++){
+    const target=new URL(health.headers.location||"","http://127.0.0.1:8080/");
+    if(!health.headers.location||target.origin!=="http://127.0.0.1:8080"||target.username||target.password||target.pathname.replace(/\/$/,"")==="/login")throw Error("editor_redirect_rejected");
+    health=await editorRequest("GET",target.pathname+target.search,undefined,cookie);
+  }
+  if(health.status!==200||health.body.includes('name="password"'))throw Error("editor_health_failed");
+  return `${cookie}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`;
+}
+
+async function handleTicket(req,res,ticket) {
+  secureHeaders(res);
+  try {
+    if(req.method!=="GET"||req.headers["sec-fetch-dest"]!=="iframe"||req.headers["sec-fetch-mode"]!=="navigate"|| (req.headers.origin!==undefined&&req.headers.origin!==appOrigins[0]&&req.headers.origin!==expectedOrigin))throw Error("ticket_request_invalid");
+    const record=consumeTicket(ticket);
+    const editorCookie=await verifiedEditorCookie();
+    refreshConfig();
+    const expiresAt=Math.min(Date.now()+SESSION_TTL_MS,record.sessionExpiresAtMs,cfg.stopAtMs,cfg.expiresAtMs);
+    if(expiresAt<=Date.now()||record.runId!==cfg.runId||record.origin!==expectedOrigin||record.parentOrigin!==appOrigins[0])throw Error("ticket_lease_changed");
+    for(const [id,session] of sessions)if(session.expiresAt<=Date.now())sessions.delete(id);
+    if(sessions.size>=256)throw Error("session_limit");
+    const sessionId=randomBytes(32).toString("base64url");
+    sessions.set(sessionId,{expiresAt,binding:record.binding});
+    res.setHeader("Set-Cookie",[`${COOKIE_NAME}=${sessionId}; Path=/; HttpOnly; SameSite=None; Secure; Partitioned; Max-Age=${Math.floor((expiresAt-Date.now())/1000)}`,editorCookie]);
+    res.setHeader("Location","/");res.statusCode=303;res.end();
+  } catch {res.statusCode=401;res.end();}
+}
 
 const proxyHttp = (req, res) => {
   if (!safePath(req)) {
@@ -313,7 +401,14 @@ const proxyHttp = (req, res) => {
 const server = http.createServer((req, res) => {
   try{refreshConfig()}catch{res.writeHead(503);res.end();return;}
   if(!authorityPolicy.permitsHost(req.headers.host)){console.log(JSON.stringify({event:'rejected',reason:'host_mismatch'}));res.writeHead(403);res.end();return;}
-  const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+  if(!safePath(req)){res.writeHead(400);res.end();return;}
+  const requestUrl=new URL(req.url ?? "/", "http://127.0.0.1");
+  const pathname=requestUrl.pathname;
+  if(requestUrl.searchParams.has("_l1_entry")){
+    const tickets=requestUrl.searchParams.getAll("_l1_entry");
+    if(pathname!=="/"||tickets.length!==1){secureHeaders(res);res.writeHead(401);res.end();return;}
+    void handleTicket(req,res,tickets[0]);return;
+  }
   if(req.method==='POST'&&pathname==='/_local-gateway-login'){
     const requestId=randomBytes(16).toString('hex');res.setHeader('X-L1-Origin-Request-Id',requestId);
     console.log(JSON.stringify({event:'login_origin',requestId,origin:originDiagnostic(req.headers.origin,expectedOrigin,appOrigins),forwardedOrigin:originDiagnostic(req.headers['x-forwarded-origin'],expectedOrigin,appOrigins),forwardedHostMatchesPublic:req.headers['x-forwarded-host']===new URL(expectedOrigin).host,forwardedHeadersTrusted:false,peerLoopback:['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)}));
@@ -375,6 +470,11 @@ server.on("upgrade", (req, socket, clientHead) => {
       upstreamSocket.write(clientHead);
     }
     socket.pipe(upstreamSocket).pipe(socket);
+    const session=sessions.get(cookieValue(req.headers.cookie));
+    if(session?.binding){
+      const timeout=setTimeout(()=>{socket.destroy();upstreamSocket.destroy();},Math.max(0,session.expiresAt-Date.now()));
+      timeout.unref();socket.once("close",()=>clearTimeout(timeout));
+    }
     socket.on("error", () => upstreamSocket.destroy());
     upstreamSocket.on("error", () => socket.destroy());
   });
