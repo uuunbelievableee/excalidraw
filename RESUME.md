@@ -1,5 +1,9 @@
 # L1 恢复入口
 
+## 最新事件驱动冷启动验收（2026-12-23）
+
+本地 runner `--cold-start-only` 已实现正常 SSO 后精确 Keychain scope、同源表单自动填入、失败时原控制器复制/通知，以及一次 Vs 到终端回显计时。现有离线 HTTPS 模拟和取消请求回归通过。真实专用 Chrome 完成应用授权且从空白板实际点击；服务器 open 200、cold 10.904 秒（阶段合计 10.875 秒），浏览器该 POST 无 HTTP 状态且组件 request_failed，未进入真实登录或终端。30 秒目标未通过。19:46:52.742221 UTC 固定身份 GET stopped，剩余 6026 秒，临时代理及启用部署清理、停用 Preview `dpl_CtYySMkGidhZFTAuUYcupphN5fgZ` Ready、保护保持、Production 未变。见[自动化验收记录](milestones/l1-course-native-zero-cost/online-cold-runner-20261223/README.md)。不自动重复实验；保留已完成产品功能及全部里程碑。
+
 ## 最新 Vs 工具栏冷启动真实复验（2026-12-23）
 
 用户确认空白画布并仅点击原生 Vs 一次，实际 open 200，cold API 13.338 秒（阶段合计 13.306 秒、8080 就绪 5.699 秒），双层密码登录成功，22 次 WS 101，真实浏览器终端 `echo EDITOR_READY` 回显成功。完整 30 秒仍未通过，人工点击与首次回显时刻不精确。看门狗 19:27:40.558649 UTC GET 确认 stopped，剩余 6152 秒；临时代理清理、启用部署撤销、临时变量清理、停用 Preview `dpl_5JxZ4pBtpbqjcftTDkGCdZN5SxGV` Ready，保护保持、Production 未变。详见[实际计时和证据](milestones/l1-course-native-zero-cost/online-cold-toolbar-20261223/README.md)。保留全部历史里程碑，不自动启动下一轮。

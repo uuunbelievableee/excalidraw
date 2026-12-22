@@ -1,0 +1,27 @@
+{
+  "mode": "offline-simulation",
+  "scopedPasswordFormVerified": true,
+  "openTransportFailureCaptured": true,
+  "success": {
+    "A_login": true,
+    "B_login": true,
+    "A_ws101": true,
+    "B_ws101": true,
+    "terminalInteraction": true,
+    "websocketEchoVisible": true,
+    "componentDiagnosticCaptured": true
+  },
+  "assertions": {
+    "noSyntheticSecretLeak": true,
+    "stopGetConfirmed": true,
+    "exactlyOneStop": true
+  },
+  "redaction": {
+    "rawHeadersStored": false,
+    "requestBodiesStored": false,
+    "queryStringsStored": false,
+    "harWritten": false,
+    "syntheticSecretsAbsent": true
+  },
+  "elapsedMs": 1776
+}

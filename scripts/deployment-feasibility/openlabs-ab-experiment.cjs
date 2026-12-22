@@ -327,6 +327,7 @@ function createCapture(page, context, allowedHosts, originLabels) {
   })();
 
   return {
+    allowEditorHost(host) { allowedHosts.add(host); originLabels.set(host, "editor-preview-origin"); },
     requests,
     wsRows,
     consoleErrors,
@@ -396,6 +397,54 @@ async function launchFreshChrome({ headless, args = [] }) {
     timeout: 15_000,
     args: ["--no-first-run", "--no-default-browser-check", ...args],
   });
+}
+
+// Credentials are read only from the exact Keychain scope into process memory.
+// The child output is captured, never forwarded to a terminal or browser report.
+function scopedPassword(kind, scope) {
+  const result = spawnSync("python3", ["-c", "import sys; from openlabs_credentials import load; v=load(sys.argv[1],sys.argv[2]); sys.stdout.write(v or '')", kind, scope], {
+    cwd: path.resolve(__dirname, ".."), encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.status !== 0 || !/^[A-Za-z0-9_-]{32,256}$/.test(result.stdout || "")) return null;
+  return result.stdout;
+}
+
+function safeRequestFailure(request) {
+  const error = request.failure()?.errorText;
+  return typeof error === "string" && /^net::ERR_[A-Z0-9_]{1,64}$/.test(error) ? error : "network_failure";
+}
+
+function waitForOpenResponse(page, onFailure, timeout = 120000) {
+  const isOpen = req => new URL(req.url()).pathname === "/api/vscode/session" && req.method() === "POST" && req.postDataJSON()?.action === "open";
+  return Promise.race([
+    page.waitForResponse(res => isOpen(res.request()), { timeout }),
+    page.waitForEvent("requestfailed", { predicate: isOpen, timeout }).then(req => {
+      onFailure(safeRequestFailure(req));
+      throw new Error("open_transport_failed");
+    }),
+  ]);
+}
+
+async function submitPassword(frame, expectedOrigin, expectedPath, password) {
+  if (!password) return false;
+  try {
+    const input = frame.locator('form input[type="password"]');
+    if (await input.count() !== 1 || !(await input.isVisible())) return false;
+    const valid = await input.evaluate((node, expected) => {
+      const form = node.form;
+      const action = form && new URL(form.action, node.ownerDocument.baseURI);
+      return !!action && node.ownerDocument.location.origin === expected.origin && action.origin === expected.origin && action.pathname === expected.path && form.method.toLowerCase() === "post";
+    }, { origin: expectedOrigin, path: expectedPath });
+    if (!valid) return false;
+    const submit = frame.locator('form:has(input[type="password"])').locator('button[type="submit"], input[type="submit"], button:not([type])');
+    if (await submit.count() !== 1 || !(await submit.isVisible())) return false;
+    await input.fill(password, { timeout: 1500 });
+    await submit.click({ timeout: 1500 });
+    return true;
+  } catch {
+    // Playwright failure messages can contain fill values; never retain them.
+    return false;
+  }
 }
 
 async function simulatedRun({ headless = true, faultAfterOpen = false } = {}) {
@@ -605,20 +654,26 @@ async function simulatedRun({ headless = true, faultAfterOpen = false } = {}) {
     ]);
 
     await pageA.goto(appUrl, { waitUntil: "domcontentloaded" });
-    await pageA.getByRole("button", { name: "Open editor" }).click();
+    const openButton = pageA.getByRole("button", { name: "Open editor" });
+    const openPath = "**/api/vscode/session";
+    const abortOpen = route => route.abort("failed");
+    await pageA.route(openPath, abortOpen);
+    let rejectedReason;
+    const aborted = Promise.all([waitForOpenResponse(pageA, reason => { rejectedReason = reason; }, 5000), openButton.click()]);
+    await assert.rejects(aborted, /open_transport_failed/);
+    assert.equal(rejectedReason, "net::ERR_FAILED");
+    await pageA.unroute(openPath, abortOpen);
+    const [opened] = await Promise.all([waitForOpenResponse(pageA, () => {}, 10000), openButton.click()]);
+    assert.equal(opened.status(), 200);
+    report.openTransportFailureCaptured = true;
     await pageA
       .frameLocator("#editor")
       .locator('input[type="password"]')
       .waitFor();
     if (faultAfterOpen) throw new Error("synthetic_failure_after_open");
-    await pageA
-      .frameLocator("#editor")
-      .getByLabel("Password")
-      .fill(fixturePassword);
-    await pageA
-      .frameLocator("#editor")
-      .getByRole("button", { name: "Sign in" })
-      .click();
+    assert.equal(await submitPassword(pageA.frameLocator("#editor"), appOrigin, "/login", fixturePassword), false);
+    assert.equal(await submitPassword(pageA.frameLocator("#editor"), editorOrigin, "/login", fixturePassword), true);
+    report.scopedPasswordFormVerified = true;
     await pageA.frameLocator("#editor").locator(".workbench").waitFor();
     const cookieA = await captureA.acceptedCookies(editorOrigin);
     await pageA
@@ -1493,6 +1548,130 @@ async function managedRun(origin, stateDir, localPreflight = false) {
   }
 }
 
+// Only the timing path, independent of the full functional acceptance suite.
+async function coldStartOnly(origin, stateDir, profileDir) {
+  const directory = path.resolve(stateDir);
+  const profile = path.resolve(profileDir);
+  assert.equal(origin, "https://excalidraw-git-deliver-l1-course-native-zero-cost-unbelievable1.vercel.app");
+  assert.ok(profile.startsWith("/private/tmp/l1-cold-browser-"));
+  assert.ok(fs.existsSync(path.join(profile, ".l1-dedicated-profile")));
+  const report = { mode: "cold-start-only", lifecycleRequestsByRunner: 0, phase: "preflight" };
+  const reportPath = path.join(directory, "cold-browser-result.json");
+  const persist = () => fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), { mode: 0o600 });
+  const scope = `openlabs:${EXPECTED_CREATED_AT}`;
+  let context, capture, armed = false;
+  let editorPassword = scopedPassword("code-server-password", scope);
+  const signal = (name) => fs.writeFileSync(path.join(directory, name), "", { mode: 0o600 });
+  async function waitFile(name, timeout) {
+    const end = Date.now() + timeout;
+    while (!fs.existsSync(path.join(directory, name))) {
+      if (Date.now() >= end || fs.existsSync(path.join(directory, "finish.request"))) throw new Error("controller_wait_ended");
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  try {
+    context = await chromium.launchPersistentContext(profile, { channel: "chrome", headless: false, timeout: 15000 });
+    const page = context.pages()[0] || await context.newPage();
+    const initialAccess = await page.goto(origin + "/api/vscode/session?access=status", { waitUntil: "domcontentloaded" });
+    // The user must complete official SSO in the dedicated ordinary Chrome profile first.
+    const authorized = initialAccess?.status() === 200 && new URL(page.url()).origin === origin && (await initialAccess.json().catch(() => ({}))).authorized === true;
+    if (!authorized) {
+      await page.goto(origin + "/api/vscode/session?access=1", { waitUntil: "domcontentloaded" });
+      const field = page.getByLabel("访问密钥");
+      if (!(await field.isVisible())) throw new Error("official_sso_required");
+      let access = scopedPassword("board-access-key", origin);
+      if (!access) throw new Error("board_credential_unavailable");
+      try { await field.fill(access); await page.getByRole("button", { name: "授权", exact: true }).click(); } catch { throw new Error("board_authorization_failed"); } finally { access = ""; }
+      await page.getByRole("heading", { name: "编辑器访问已授权" }).waitFor({ timeout: 10000 });
+      const check = await page.goto(origin + "/api/vscode/session?access=status", { waitUntil: "domcontentloaded" });
+      if (check.status() !== 200 || (await check.json()).authorized !== true) throw new Error("board_authorization_unconfirmed");
+    }
+    await page.goto(origin, { waitUntil: "domcontentloaded" });
+    const toolbar = page.getByTestId("toolbar-vscode");
+    await toolbar.waitFor({ timeout: 60000 });
+    assert.equal(await page.getByTestId("vscode-embed").count(), 0, "dedicated_board_not_blank");
+    report.preflightAuthorized = true; report.phase = "waiting_preview"; persist();
+    fs.writeFileSync(path.join(directory, "ordinary-browser-preflight.json"), JSON.stringify({ authorized: true, elementCount: 0, codeServerCredentialPrepared: !!editorPassword, observedAt: new Date().toISOString() }), { mode: 0o600 });
+    await waitFile("browser-services-ready", 600000);
+    armed = true;
+    const run = JSON.parse(fs.readFileSync(path.join(directory, "result.json"), "utf8"));
+    const marker = JSON.parse(fs.readFileSync(path.join(directory, "watchdog.json"), "utf8"));
+    assert.equal(marker.detached, true); process.kill(marker.pid, 0);
+    assert.equal(run.initialSandbox.createdAt, EXPECTED_CREATED_AT); assert.equal(run.initialSandbox.state, "stopped");
+    assert.match(run.runId, /^[a-f0-9]{32}$/); assert.ok(Date.parse(run.stopAt) > Date.now());
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await toolbar.waitFor({ timeout: 10000 });
+    assert.equal(await page.getByTestId("vscode-embed").count(), 0);
+    const host = new URL(origin).host;
+    capture = createCapture(page, context, new Set([host]), new Map([[host, "whiteboard-origin"], ["*", "external-origin"]]));
+    await capture.ready;
+    let openCount = 0;
+    page.on("request", req => {
+      if (new URL(req.url()).pathname === "/api/vscode/session" && req.method() === "POST" && req.postDataJSON()?.action === "open") {
+        report.openRequestCount = ++openCount;
+        report.openRequestAt = Date.now();
+        persist();
+      }
+    });
+    report.phase = "open"; report.openClickedAt = Date.now(); persist();
+    const [session] = await Promise.all([waitForOpenResponse(page, reason => { report.openTransportFailure = reason; }), toolbar.click()]); report.openHttpStatus = session.status(); report.openResponseAt = Date.now(); report.openRequestId = (await session.request().allHeaders())["x-vscode-session-request-id"]; assert.equal(session.status(), 200); assert.equal(openCount, 1); persist();
+    const embed = page.getByTestId("vscode-preview-iframe"); await embed.waitFor({ timeout: 30000 });
+    const editorOrigin = new URL(await embed.getAttribute("src")).origin; capture.allowEditorHost(new URL(editorOrigin).host);
+    const frame = page.frameLocator('iframe[data-testid="vscode-preview-iframe"]');
+    report.phase = "gateway_login";
+    const gatewayField = frame.locator('form[action="/_local-gateway-login"] input[type="password"]');
+    await gatewayField.waitFor({ timeout: 30000 }); report.gatewayFormAt = Date.now();
+    signal("prepare-gateway-password.request"); await waitFile("prepare-gateway-password.done", 30000);
+    let gatewayPassword = scopedPassword("gateway-password", `${scope}:run:${run.runId}`);
+    report.gatewayAutomated = await submitPassword(frame, editorOrigin, "/_local-gateway-login", gatewayPassword); gatewayPassword = ""; report.gatewaySubmitAt = Date.now(); persist();
+    if (report.gatewayAutomated) {
+      try { await gatewayField.waitFor({ state: "detached", timeout: 5000 }); } catch { report.gatewayAutomated = false; }
+    }
+    if (!report.gatewayAutomated) { signal("copy-gateway-password.request"); await waitFile("copy-gateway-password.done", 30000); await page.bringToFront(); }
+    await gatewayField.waitFor({ state: "detached", timeout: 120000 });
+    report.phase = "code_server_login";
+    const codeField = frame.locator('form input[type="password"]');
+    await codeField.waitFor({ timeout: 30000 }); report.codeServerFormAt = Date.now();
+    report.codeServerAutomated = await submitPassword(frame, editorOrigin, "/login", editorPassword); editorPassword = ""; report.codeServerSubmitAt = Date.now(); persist();
+    if (!report.codeServerAutomated) { signal("copy-code-server-password.request"); await waitFile("copy-code-server-password.done", 30000); await page.bringToFront(); }
+    if (report.codeServerAutomated) {
+      try { await codeField.waitFor({ state: "detached", timeout: 5000 }); } catch { signal("copy-code-server-password.request"); await waitFile("copy-code-server-password.done", 30000); await page.bringToFront(); }
+    }
+    report.phase = "workbench";
+    await frame.locator(".monaco-workbench").waitFor({ timeout: 120000 }); report.workbenchAt = Date.now();
+    report.phase = "terminal";
+    const terminal = frame.locator(".xterm-helper-textarea").last();
+    if (!(await terminal.isVisible())) {
+      await frame.locator(".monaco-workbench").press("Control+Shift+Backquote").catch(() => {});
+      try { await terminal.waitFor({ timeout: 2000 }); } catch {
+        try {
+          await frame.locator(".monaco-workbench").press("Meta+Shift+p");
+          const quickInput = frame.locator(".quick-input-widget input").first();
+          await quickInput.fill("Terminal: Create New Terminal", { timeout: 1500 });
+          await quickInput.press("Enter");
+          await terminal.waitFor({ timeout: 3000 });
+        } catch { signal("open-terminal.request"); }
+      }
+    }
+    await terminal.waitFor({ timeout: 60000 }); report.terminalInputAt = Date.now();
+    const echoMarker = `L1_ECHO_${crypto.randomBytes(4).toString("hex")}`;
+    await terminal.pressSequentially(`echo EDITOR_READY; echo ${echoMarker}`); await terminal.press("Enter");
+    await frame.locator(".xterm-screen").getByText(echoMarker, { exact: true }).waitFor({ timeout: 30000 });
+    assert.ok(await frame.locator(".xterm-screen").getByText("EDITOR_READY", { exact: true }).count());
+    report.terminalEchoAt = Date.now(); report.clickToTerminalReadyMs = report.terminalEchoAt - report.openClickedAt; report.openRequestCount = openCount; report.phase = "completed";
+  } catch {
+    report.failure = "cold_start_failed_at_" + report.phase;
+    process.exitCode = 1;
+  } finally {
+    editorPassword = "";
+    if (capture) { report.requests = capture.requests; report.websocket = capture.wsRows; report.componentDiagnostics = capture.componentDiagnostics; await capture.close().catch(() => {}); }
+    persist();
+    if (armed) signal("finish.request");
+    if (context) await context.close().catch(() => {});
+    console.log(JSON.stringify({ phase: report.phase, failure: report.failure, clickToTerminalReadyMs: report.clickToTerminalReadyMs, browserReportPath: reportPath }));
+  }
+}
+
 function usage() {
   console.log(`Usage:
   node scripts/deployment-feasibility/openlabs-ab-experiment.cjs --simulate [--headful] [--fault-after-open]
@@ -1504,6 +1683,9 @@ Real mode requires a TTY. It opens two new visible Chrome processes with fresh p
 (async () => {
   const args = process.argv.slice(2);
   if (args.includes("--help") || args.length === 0) return usage();
+  if (args.includes("--cold-start-only")) {
+    return coldStartOnly(args[args.indexOf("--origin") + 1], args[args.indexOf("--state-dir") + 1], args[args.indexOf("--profile-dir") + 1]);
+  }
   if (args.includes("--managed")) {
     return managedRun(args[args.indexOf("--origin") + 1], args[args.indexOf("--state-dir") + 1], args.includes("--local-preflight"));
   }

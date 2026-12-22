@@ -1,0 +1,399 @@
+{
+  "phase": "finished",
+  "cloudStartedByThisRecipe": false,
+  "events": [
+    {
+      "phase": "preparing_keychain_credentials",
+      "at": "2026-12-22T19:42:47.884619+00:00"
+    },
+    {
+      "phase": "watchdog_ready",
+      "at": "2026-12-22T19:42:50.090398+00:00"
+    },
+    {
+      "phase": "enabled_preview_building",
+      "at": "2026-12-22T19:43:01.035777+00:00"
+    },
+    {
+      "phase": "ready_for_single_open",
+      "at": "2026-12-22T19:44:39.260085+00:00"
+    },
+    {
+      "phase": "sandbox_cleanup_finished",
+      "at": "2026-12-22T19:46:53.987271+00:00"
+    },
+    {
+      "phase": "finished",
+      "at": "2026-12-22T19:48:44.541340+00:00"
+    }
+  ],
+  "productionBefore": "dpl_p1K6n8rcj59YGoU6uknbEc2EiitQ",
+  "initialSandbox": {
+    "createdAt": "2026-12-14T18:35:59.828644+00:00",
+    "state": "stopped",
+    "usedSeconds": 4648,
+    "limitSeconds": 10800,
+    "remainingSeconds": 6152
+  },
+  "stopAt": "2026-12-22T19:52:43.939745+00:00",
+  "watchdogPid": 42967,
+  "enabledDeploymentId": "dpl_FghREiLqqxy4PuGoNt5RfsAmFkFf",
+  "enabledPreviewUrl": "https://excalidraw-2fu19no46-unbelievable1.vercel.app",
+  "enabledPreviewRevoked": true,
+  "remoteEvidence": {
+    "gatewayEvents": [
+      {
+        "event": "login_origin",
+        "requestId": "7d617aec3f711a431382b1b32dc50914",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "367a785673ddef0c59876ab6e08ee06f",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "d1a77effd15aa05fb829edfc395c1791",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "d7e4f3a5615fd5eef4a4a125ef209959",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "ac0fe9030689ce456472522a49716b26",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "87896e1b50da92003d676f0845cf50dd",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "login_origin",
+        "requestId": "97a14284e17d6eddee5c38605fdce710",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "login_origin",
+        "requestId": "986dc9b3046ebfbdf2ceba9ef134dc45",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "login_origin",
+        "requestId": "df677834107065c264f2ad014053d534",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      }
+    ],
+    "proxyCleaned": true
+  },
+  "finalSandbox": {
+    "createdAt": "2026-12-14T18:35:59.828644+00:00",
+    "state": "stopped",
+    "usedSeconds": 4774,
+    "limitSeconds": 10800,
+    "remainingSeconds": 6026
+  },
+  "temporaryConfigurationRemoved": true,
+  "disabledDeploymentId": "dpl_CtYySMkGidhZFTAuUYcupphN5fgZ",
+  "disabledPreviewReady": true,
+  "productionUnchanged": true
+}
