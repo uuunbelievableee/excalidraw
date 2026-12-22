@@ -66,3 +66,5 @@
 最新 25 分钟验收已提前结束：确认原进程缺失后单次启动成功，原密码配置未变；8092 官方预览取得匿名 HTTP/WS 401、错误 WS Origin 403，未再记录 host_mismatch。浏览器在跨站文档加载阶段报 ERR_HTTP_RESPONSE_CODE_FAILURE，未到密码提交/Cookie/授权后 WS，失败文档来源类别与 HTTP 状态未保留，不能判断具体故障层。代理已清理，最终 GET stopped，剩余 10705 秒、使用 95 秒。见[本轮真实证据](milestones/l1-course-native-zero-cost/internal-proxy-run-20261222T014744Z/README.md)。不建立完整链路里程碑，不自动下一轮。
 
 最新文档加载离线核查：历史配置在真实本地 Chrome 复现父页面 HTTP 502、无重定向；Playwright 追加末尾 <-loopback> 使本地父页面经网络代理。仅修正绕过顺序后父页面恢复 200，已接入原临时 runner 并补齐脱敏文档分类/状态/重定向取证。401 表单确实可见，临时 200 对照没有改善，不改登录响应或认证。真实 Chrome 无头模式 + 真 code-server 密码、资源拒绝、Cookie、代理侧 WS 101 及双向帧回归通过；可见模式的表单自动提交仍未通过，不能宣称完全修复。详见[本地回归报告](milestones/l1-course-native-zero-cost/iframe-document-offline-20261222/README.md)。本轮已停，不启动云端；下轮须新授权并先确认浏览器模式与交互预检。
+
+最新真实无头代理实验已结束：父页面200、官方预览iframe GET401，表单确实提交；首个失败为 POST /_local-gateway-login ->403，代理 reason=origin_mismatch，密码与 Cookie 尚未校验，授权后 WS 未测。入站 Origin 的安全分类未记录，不能判断缺失/null/重写，未放宽规则。代理已清理，单次STOP+GET确认 stopped，剩余10581秒、使用增加124秒。见[真实证据](milestones/l1-course-native-zero-cost/headless-proxy-run-20261222T021942Z/README.md)。无成功里程碑、无自动重试，本轮未用剪贴板传递凭证。
