@@ -350,8 +350,8 @@ def issue_preview(client: Any) -> tuple[str, str, str]:
     )
 
 
-def copy_existing_code_server_password(client: Any) -> None:
-    """Verify the existing password metadata remotely, then copy without display."""
+def copy_existing_code_server_password(client: Any, *, copy_to_clipboard: bool = True) -> str | None:
+    """Verify metadata; automated consumers may request memory-only delivery."""
     if _snapshot(client)["state"] != "started":
         raise RuntimeError("password_copy_requires_started_pinned_sandbox")
     remote = (
@@ -383,6 +383,8 @@ def copy_existing_code_server_password(client: Any) -> None:
         or not re.fullmatch(r"[A-Za-z0-9_-]+", password)
     ):
         raise RuntimeError("existing_password_verification_failed")
+    if not copy_to_clipboard:
+        return password
     subprocess.run(["/usr/bin/pbcopy"], input=password.encode(), check=True)
     copied = subprocess.run(
         ["/usr/bin/pbpaste"], capture_output=True, check=True

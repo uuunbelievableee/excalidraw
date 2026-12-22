@@ -1104,5 +1104,27 @@ class MappingProbeBudgetTests(unittest.TestCase):
                         run.assert_not_called()
 
 
+class MemoryOnlyEditorCredentialTests(unittest.TestCase):
+    def test_automation_password_never_uses_clipboard_or_stdout(self):
+        sys.path.insert(0,str(ROOT/'scripts'))
+        import openlabs_experiment_controller as c
+        password="offline_fixture_password_"+"a"*32
+        client=Mock();client._call.return_value={'exitCode':0,'result':password}
+        output=StringIO()
+        with patch.object(c,'_snapshot',return_value={'state':'started'}),patch.object(c.subprocess,'run') as run,redirect_stdout(output):
+            self.assertEqual(c.copy_existing_code_server_password(client,copy_to_clipboard=False),password)
+        run.assert_not_called();self.assertEqual(output.getvalue(),'')
+        self.assertNotIn(password,str(client._call.call_args))
+
+    def test_existing_manual_copy_interface_is_preserved(self):
+        sys.path.insert(0,str(ROOT/'scripts'))
+        import openlabs_experiment_controller as c
+        password="offline_fixture_password_"+"a"*32
+        client=Mock();client._call.return_value={'exitCode':0,'result':password}
+        with patch.object(c,'_snapshot',return_value={'state':'started'}),patch.object(c.subprocess,'run',return_value=Mock(stdout=password.encode())) as run:
+            self.assertIsNone(c.copy_existing_code_server_password(client))
+        self.assertEqual([call.args[0] for call in run.call_args_list],[['/usr/bin/pbcopy'],['/usr/bin/pbpaste']])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
