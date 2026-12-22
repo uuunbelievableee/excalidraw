@@ -1,3 +1,4 @@
+import { createInternalProxyProvider } from "./internal-proxy-client.js";
 import {
   OpenLabsSandboxClient,
   createOpenLabsSessionProvider,
@@ -80,7 +81,9 @@ export const getVscodeSessionProvider = (
   }
 
   if (
-    (mode !== "openlabs" && mode !== "openlabs-gateway") ||
+    (mode !== "openlabs" &&
+      mode !== "openlabs-gateway" &&
+      mode !== "openlabs-internal-proxy") ||
     (mode === "openlabs-gateway" && !expectedSandboxCreatedAt) ||
     (mode === "openlabs-gateway" &&
       (authMode !== "password" || allowNewSandbox)) ||
@@ -91,6 +94,14 @@ export const getVscodeSessionProvider = (
     !hasApprovedAuthConfig
   ) {
     return unavailableProvider;
+  }
+
+  if (mode === "openlabs-internal-proxy") {
+    try {
+      return createInternalProxyProvider(environment, fetchImpl);
+    } catch {
+      return unavailableProvider;
+    }
   }
 
   try {

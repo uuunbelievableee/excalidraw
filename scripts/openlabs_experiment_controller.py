@@ -1977,8 +1977,34 @@ def _simulate_launch(state_dir: Path, budget_seconds: int, reserve_seconds: int,
     return 0
 
 
+def _online_preview_watchdog(token: str, state_dir: Path, budget: int, reserve: int) -> int:
+    """Reuse the sole STOP actor; Vercel, not this mode, performs the explicit open."""
+    initial = _snapshot(OpenLabs(token))
+    if initial['state'] != 'stopped' or initial['remainingSeconds'] < budget:
+        raise RuntimeError('online_preflight_refused')
+    cutoff = time.time() + budget - reserve - 5
+    process = start_watchdog(token, state_dir, budget, reserve)
+    try:
+        _wait_watchdog_ready(process, state_dir)
+        print(json.dumps({
+            'OPENLABS_RUN_ID': secrets.token_hex(16),
+            'OPENLABS_RUN_STOP_AT': datetime.fromtimestamp(cutoff, timezone.utc).isoformat(),
+            'OPENLABS_WATCHDOG_READY': 'true',
+        }), flush=True)
+        print('ONLINE_WATCHDOG_READY: Vercel open is separate; Ctrl+C requests safe STOP. No sandbox start was sent.', flush=True)
+        while process.poll() is None:
+            time.sleep(.5)
+    except BaseException:
+        _request_watchdog_stop(state_dir)
+        while process.poll() is None:
+            time.sleep(.5)
+        raise
+    return process.returncode
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--online-preview-watchdog", action="store_true", help="Arm the existing detached watchdog for a separately authorized Vercel Preview; never sends START")
     parser.add_argument("--env-file", help="Optional local Vite configuration file; must not contain Lab Token")
     parser.add_argument("--browser-runner", action="store_true", help="Run the existing Playwright browser collector under this controller")
     parser.add_argument("--local-preflight", action="store_true", help="Check local browser authorization and element creation without a Lab Token or cloud operations")
@@ -2016,6 +2042,23 @@ def main() -> int:
         if not args.state_dir:
             parser.error("--simulate-launch requires --state-dir")
         return _simulate_launch(Path(args.state_dir), args.budget_seconds, args.reserve_seconds, args.scenario)
+
+    if args.online_preview_watchdog:
+        if args.env_file or args.browser_runner or args.local_preflight:
+            parser.error('online watchdog mode does not start local services')
+        if _runtime_dir_path().exists():
+            print('CONTROLLER_ABORTED: reconcile existing watchdog first.', file=sys.stderr)
+            return 2
+        token = getpass.getpass('Lab Token (hidden input, entered once): ')
+        if not token.startswith('plk_'):
+            return 2
+        state_dir = _new_runtime_dir()
+        try:
+            return _online_preview_watchdog(token, state_dir, args.budget_seconds, args.reserve_seconds)
+        finally:
+            token = ''
+            if state_dir.exists() and not (state_dir / 'watchdog.json').exists():
+                shutil.rmtree(state_dir)
 
     if args.env_file:
         try:

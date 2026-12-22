@@ -30,7 +30,7 @@ const timestampMicros = (value: unknown): number => {
   return Math.floor(milliseconds / 1000) * 1_000_000 + micros;
 };
 
-const isSafePreviewUrl = (value: unknown): value is string => {
+export const isSafePreviewUrl = (value: unknown): value is string => {
   if (typeof value !== "string" || value.length > 8192) {
     return false;
   }
@@ -149,7 +149,7 @@ raise SystemExit(1)'`;
 
 export type OpenLabsPreview = {
   url: string;
-  port: 8080;
+  port: 8080 | 8092;
   expiresAt: string;
 };
 
@@ -236,7 +236,7 @@ export class OpenLabsSandboxClient implements OpenLabsSessionClient {
     return result;
   }
 
-  private async executeFixedCommand(
+  protected async executeFixedCommand(
     command: string,
     options: { timeout?: number; background?: boolean },
   ): Promise<JsonRecord> {
@@ -256,11 +256,11 @@ export class OpenLabsSandboxClient implements OpenLabsSessionClient {
     return result;
   }
 
-  private async request(
+  protected async request(
     method: "GET" | "POST",
     path: "/sandbox" | "/sandbox/exec" | "/sandbox/preview",
     body?:
-      | { port: 8080 }
+      | { port: 8080 | 8092 }
       | { command: string; timeout?: number; background?: boolean },
     allowNotFound = false,
   ): Promise<JsonRecord | null> {
@@ -354,7 +354,8 @@ export const createOpenLabsSessionProvider = (
   allowNewSandbox = false,
   authMode: OpenLabsCodeServerAuthMode = "password",
   initialPreview?: OpenLabsPreview,
-): import("./session-service").VscodeSessionProvider => {
+  previewPort: 8080 | 8092 = 8080,
+): import("./session-service.js").VscodeSessionProvider => {
   let cachedPreview = initialPreview;
   let previewRequest: Promise<VscodeSession> | null = null;
 
@@ -368,7 +369,7 @@ export const createOpenLabsSessionProvider = (
         ? Date.parse(preview.expiresAt)
         : NaN;
     if (
-      preview.port !== 8080 ||
+      preview.port !== previewPort ||
       !isSafePreviewUrl(previewUrl) ||
       !Number.isFinite(expiresAt) ||
       expiresAt <= Date.now()
@@ -402,7 +403,7 @@ export const createOpenLabsSessionProvider = (
         const session = asSession(preview);
         cachedPreview = {
           url: session.previewUrl,
-          port: 8080,
+          port: previewPort,
           expiresAt: session.expiresAt,
         };
         return session;

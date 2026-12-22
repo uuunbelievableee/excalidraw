@@ -1,6 +1,8 @@
 # L1 恢复入口
 
-状态：真实内部 HTTPS 代理链路已通过并停机，等待用户授权最小 Preview 集成；不自动恢复、部署或重启，不修改 Production。
+状态：内部代理已接入现有 Provider / 会话 API，离线验证完成，当前阶段仅更新受保护 Preview。生命周期与 watchdog-ready 保持 false，不配置 Lab Token；等待最终真实线上验收授权，不启动沙箱、不修改 Production。
+
+最新恢复说明：[内部代理集成记录](milestones/l1-course-native-zero-cost/internal-proxy-integration-20261222/README.md)。部署实际结果在同目录 DEPLOYMENT.json。下方旧时间线是历史记录，以本条及最新集成记录为准。保留 8ad72054、内部 HTTPS 成功标签与方案 B 全部里程碑。
 
 ## 当前成果
 

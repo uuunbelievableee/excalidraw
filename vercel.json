@@ -76,7 +76,8 @@
   "installCommand": "yarn install",
   "functions": {
     "api/vscode/session.ts": {
-      "maxDuration": 270
+      "maxDuration": 270,
+      "includeFiles": ["scripts/openlabs-internal-proxy/runtime.py", "scripts/openlabs-internal-proxy/service.mjs", "scripts/openlabs-rebuild/cloud_init.py", "scripts/openlabs-rebuild/entry-hashes.json", "scripts/readonly_editor_health.py"]
     }
   }
 }

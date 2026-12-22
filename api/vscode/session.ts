@@ -85,7 +85,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       : { ...env, VSCODE_SESSION_ORIGIN: previewOrigin };
   const realSandbox =
     env.VSCODE_SESSION_PROVIDER === "openlabs" ||
-    env.VSCODE_SESSION_PROVIDER === "openlabs-gateway";
+    env.VSCODE_SESSION_PROVIDER === "openlabs-gateway" ||
+    env.VSCODE_SESSION_PROVIDER === "openlabs-internal-proxy";
   const gated =
     env.VERCEL_ENV === "preview" ||
     realSandbox ||
