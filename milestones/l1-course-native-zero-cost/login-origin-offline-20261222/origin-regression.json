@@ -1,0 +1,215 @@
+{
+  "realCodeServerVersion": "4.146.0",
+  "transport": "loopback HTTP; localhost Secure-cookie exception; does not verify public HTTPS",
+  "checks": {
+    "anonymousWsStatus": 401,
+    "wrongOriginWsStatus": 403,
+    "anonymousHttpStatus": 401,
+    "anonymousResourceStatus": 401,
+    "wrongOriginHttpStatus": 403,
+    "realLoginPage": true,
+    "wrongPasswordRemainsOnLogin": true,
+    "realWorkbenchLoaded": true,
+    "partitionedEditorCookie": true,
+    "realWebSocketBidirectional": true,
+    "otherPartitionDenied": true
+  },
+  "responses": [
+    {
+      "path": "/",
+      "method": "GET",
+      "status": 401
+    },
+    {
+      "path": "/",
+      "method": "GET",
+      "status": 302
+    },
+    {
+      "path": "/login",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/login",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/login",
+      "method": "POST",
+      "status": 302
+    },
+    {
+      "path": "/",
+      "method": "GET",
+      "status": 302
+    },
+    {
+      "path": "/",
+      "method": "GET",
+      "status": 200
+    }
+  ],
+  "websocket": {
+    "sent": 313,
+    "received": 395,
+    "handshakeStatuses": [],
+    "proxyHandshakeStatuses": [
+      101,
+      101
+    ]
+  },
+  "parentRequestCount": 3,
+  "clientOrigins": [
+    {
+      "present": true,
+      "opaque": true,
+      "canonical": false,
+      "scheme": "other",
+      "effectivePort": null,
+      "matchesConfiguredPublic": false,
+      "matchesParent": false,
+      "matchesIframe": false,
+      "matchesKnownInternalHttp": false,
+      "loopbackHostname": false
+    }
+  ],
+  "chromeProxyFlags": [
+    "--proxy-server=http://127.0.0.1:7890",
+    "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost"
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Blocked autofocusing on a <input> element in a cross-origin subframe.",
+    "Blocked autofocusing on a <input> element in a cross-origin subframe.",
+    "Blocked autofocusing on a <input> element in a cross-origin subframe.",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "A bad HTTP response code (401) was received when fetching the script.",
+    "The web worker extension host is started in a same-origin iframe!",
+    "%c  ERR color: #f33 [Service Worker] registration TypeError: Failed to register a ServiceWorker for scope ('[URL]') with script ('[URL]'): A bad HTTP response code (401) was received when fetching the script."
+  ],
+  "dialogs": [],
+  "documents": [
+    {
+      "originClass": "local_parent",
+      "status": 200,
+      "contentType": "text/html",
+      "redirectedFromClass": null
+    },
+    {
+      "originClass": "editor_proxy",
+      "status": 401,
+      "contentType": "text/html; charset=utf-8",
+      "redirectedFromClass": null
+    },
+    {
+      "originClass": "editor_proxy",
+      "status": 303,
+      "contentType": null,
+      "redirectedFromClass": null
+    },
+    {
+      "originClass": "editor_proxy",
+      "status": 302,
+      "contentType": "text/html; charset=utf-8",
+      "redirectedFromClass": "editor_proxy"
+    },
+    {
+      "originClass": "editor_proxy",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "redirectedFromClass": "editor_proxy"
+    },
+    {
+      "originClass": "editor_proxy",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "redirectedFromClass": null
+    },
+    {
+      "originClass": "editor_proxy",
+      "status": 302,
+      "contentType": "text/html; charset=utf-8",
+      "redirectedFromClass": null
+    },
+    {
+      "originClass": "editor_proxy",
+      "status": 302,
+      "contentType": "text/html; charset=utf-8",
+      "redirectedFromClass": "editor_proxy"
+    },
+    {
+      "originClass": "editor_proxy",
+      "status": 200,
+      "contentType": "text/html",
+      "redirectedFromClass": "editor_proxy"
+    },
+    {
+      "originClass": "editor_proxy",
+      "status": 200,
+      "contentType": "text/html",
+      "redirectedFromClass": null
+    }
+  ],
+  "navigationFailures": [],
+  "parentDirectHttpStatus": 200,
+  "currentStep": "wait_editor_login",
+  "iframeOrigin": {
+    "declaredOriginMatchesExpected": true,
+    "securityOriginMatchesDeclared": true,
+    "securityOriginOpaque": false
+  },
+  "cookies": [
+    {
+      "name": "excalidraw_local_vscode_gate",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "None",
+      "partitioned": true
+    },
+    {
+      "name": "code-server-session",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "None",
+      "partitioned": true
+    }
+  ],
+  "serverOrigins": [
+    {
+      "event": "origin_diagnostic",
+      "requestId": "4d8781e3b234da44f6871268f2fe8ee5",
+      "origin": {
+        "present": true,
+        "opaque": false,
+        "canonical": true,
+        "scheme": "http",
+        "effectivePort": 80,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      }
+    },
+    {
+      "event": "origin_diagnostic",
+      "requestId": "4827b54ba0c6ac2975b203c34e421a65",
+      "origin": {
+        "present": true,
+        "opaque": true,
+        "canonical": false,
+        "scheme": "other",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      }
+    }
+  ],
+  "passed": true
+}

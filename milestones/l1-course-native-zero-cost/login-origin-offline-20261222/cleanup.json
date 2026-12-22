@@ -1,0 +1,10 @@
+{
+  "localPortsReleased": {
+    "8080": true,
+    "8092": true,
+    "43000": true,
+    "43001": true,
+    "43002": true
+  },
+  "cloudSandboxStarted": false
+}

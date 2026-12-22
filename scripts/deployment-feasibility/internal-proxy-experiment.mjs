@@ -1,3 +1,19 @@
+// Comparison only. Never returns an Origin value, host, URL, referrer or stable hash.
+function originDiagnostic(value, publicOrigin, parentOrigins=[], iframeOrigin) {
+  const present=typeof value==='string'&&value.length>0;
+  const opaque=value==='null';
+  let parsed=null;
+  if(present&&!opaque&&value.length<=2048){try{const u=new URL(value);if(!u.username&&!u.password&&u.origin===value)parsed=u}catch{}}
+  return {present,opaque,canonical:!!parsed,
+    scheme:parsed?.protocol==='https:'?'https':parsed?.protocol==='http:'?'http':present?'other':'absent',
+    effectivePort:parsed&&['http:','https:'].includes(parsed.protocol)?Number(parsed.port||(parsed.protocol==='https:'?443:80)):null,
+    matchesConfiguredPublic:present&&value===publicOrigin,
+    matchesParent:present&&parentOrigins.includes(value),
+    matchesIframe:typeof iframeOrigin==='string'&&present&&value===iframeOrigin,
+    matchesKnownInternalHttp:present&&['http://localhost:8092','http://127.0.0.1:8092','http://[::1]:8092'].includes(value),
+    loopbackHostname:!!parsed&&['localhost','127.0.0.1','[::1]'].includes(parsed.hostname)};
+}
+
 // The public origin is supplied only by the pinned provider's validated preview response.
 function createAuthorityPolicy(publicOrigin) {
   const parsed=new URL(publicOrigin);
@@ -5,6 +21,8 @@ function createAuthorityPolicy(publicOrigin) {
   const internalHosts=new Set(['localhost:8092','127.0.0.1:8092','[::1]:8092']);
   const permitsHost=host=>typeof host==='string'&&internalHosts.has(host);
   const permitsOrigin=origin=>origin===publicOrigin;
+  // This only defers to the existing nonce+password handler; it is not authorization.
+  const mayValidateOpaqueLogin=(req,pathname)=>permitsHost(req.headers.host)&&req.method==='POST'&&pathname==='/_local-gateway-login'&&req.headers.origin==='null';
   function upstreamHeaders(incoming){
     const headers={};
     for(const [key,value] of Object.entries(incoming)){
@@ -18,7 +36,7 @@ function createAuthorityPolicy(publicOrigin) {
     headers['x-forwarded-for']='127.0.0.1';
     return headers;
   }
-  return {permitsHost,permitsOrigin,upstreamHeaders};
+  return {permitsHost,permitsOrigin,upstreamHeaders,mayValidateOpaqueLogin};
 }
 
 import http from "node:http";
@@ -276,9 +294,12 @@ const proxyHttp = (req, res) => {
 
 const server = http.createServer((req, res) => {
   if(!authorityPolicy.permitsHost(req.headers.host)){console.log(JSON.stringify({event:'rejected',reason:'host_mismatch'}));res.writeHead(403);res.end();return;}
-  if(!['GET','HEAD'].includes(req.method)&&!isExpectedGatewayOrigin(req)){console.log(JSON.stringify({event:'rejected',reason:'origin_mismatch'}));res.writeHead(403);res.end();return;}
-
   const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+  if(req.method==='POST'&&pathname==='/_local-gateway-login'){
+    const requestId=randomBytes(16).toString('hex');res.setHeader('X-L1-Origin-Request-Id',requestId);
+    console.log(JSON.stringify({event:'login_origin',requestId,origin:originDiagnostic(req.headers.origin,expectedOrigin,appOrigins),forwardedOrigin:originDiagnostic(req.headers['x-forwarded-origin'],expectedOrigin,appOrigins),forwardedHostMatchesPublic:req.headers['x-forwarded-host']===new URL(expectedOrigin).host,forwardedHeadersTrusted:false,peerLoopback:['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)}));
+  }
+  if(!['GET','HEAD'].includes(req.method)&&!isExpectedGatewayOrigin(req)&&!authorityPolicy.mayValidateOpaqueLogin(req,pathname)){console.log(JSON.stringify({event:'rejected',reason:'origin_mismatch'}));res.writeHead(403);res.end();return;}
   if (pathname === "/_local-gateway-login") {
     handleLogin(req, res);
     return;

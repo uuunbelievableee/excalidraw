@@ -1,0 +1,282 @@
+{
+  "passed": true,
+  "checks": {
+    "nullWithoutNonce": 403,
+    "nullWithInvalidNonce": 403,
+    "nullWrongPassword": 401,
+    "nullWithNonceAndPassword": 303,
+    "nonceReplay": 403,
+    "parentOrigin": 403,
+    "missingOrigin": 403,
+    "anonymousResource": 401,
+    "nullOtherPath": 403,
+    "nullWs": 403,
+    "anonymousWs": 401,
+    "wrongOriginWs": 403,
+    "realCodeServerLoginReached": true
+  },
+  "clientOrigins": [
+    {
+      "present": true,
+      "opaque": true,
+      "canonical": false,
+      "scheme": "other",
+      "effectivePort": null,
+      "matchesConfiguredPublic": false,
+      "matchesParent": false,
+      "matchesIframe": false,
+      "matchesKnownInternalHttp": false,
+      "loopbackHostname": false
+    }
+  ],
+  "serverOrigins": [
+    {
+      "event": "login_origin",
+      "requestId": "1073764f92a0684c0013db246327b070",
+      "origin": {
+        "present": true,
+        "opaque": true,
+        "canonical": false,
+        "scheme": "other",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedOrigin": {
+        "present": false,
+        "opaque": false,
+        "canonical": false,
+        "scheme": "absent",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedHostMatchesPublic": false,
+      "forwardedHeadersTrusted": false,
+      "peerLoopback": true
+    },
+    {
+      "event": "login_origin",
+      "requestId": "34be061b7d0f4ecce3971ffbc9a2703a",
+      "origin": {
+        "present": true,
+        "opaque": true,
+        "canonical": false,
+        "scheme": "other",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedOrigin": {
+        "present": false,
+        "opaque": false,
+        "canonical": false,
+        "scheme": "absent",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedHostMatchesPublic": false,
+      "forwardedHeadersTrusted": false,
+      "peerLoopback": true
+    },
+    {
+      "event": "login_origin",
+      "requestId": "bb32d76101f9d778e46b28b0fb59c583",
+      "origin": {
+        "present": true,
+        "opaque": true,
+        "canonical": false,
+        "scheme": "other",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedOrigin": {
+        "present": false,
+        "opaque": false,
+        "canonical": false,
+        "scheme": "absent",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedHostMatchesPublic": false,
+      "forwardedHeadersTrusted": false,
+      "peerLoopback": true
+    },
+    {
+      "event": "login_origin",
+      "requestId": "593cb31c645ab88c454d10309a96d15d",
+      "origin": {
+        "present": true,
+        "opaque": true,
+        "canonical": false,
+        "scheme": "other",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedOrigin": {
+        "present": false,
+        "opaque": false,
+        "canonical": false,
+        "scheme": "absent",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedHostMatchesPublic": false,
+      "forwardedHeadersTrusted": false,
+      "peerLoopback": true
+    },
+    {
+      "event": "login_origin",
+      "requestId": "db5e5066182a34b276167b66fa630361",
+      "origin": {
+        "present": true,
+        "opaque": true,
+        "canonical": false,
+        "scheme": "other",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedOrigin": {
+        "present": false,
+        "opaque": false,
+        "canonical": false,
+        "scheme": "absent",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedHostMatchesPublic": false,
+      "forwardedHeadersTrusted": false,
+      "peerLoopback": true
+    },
+    {
+      "event": "login_origin",
+      "requestId": "05d58400efa97727c4d6f237a92f07c9",
+      "origin": {
+        "present": true,
+        "opaque": false,
+        "canonical": true,
+        "scheme": "http",
+        "effectivePort": 43000,
+        "matchesConfiguredPublic": false,
+        "matchesParent": true,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": true
+      },
+      "forwardedOrigin": {
+        "present": false,
+        "opaque": false,
+        "canonical": false,
+        "scheme": "absent",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedHostMatchesPublic": false,
+      "forwardedHeadersTrusted": false,
+      "peerLoopback": true
+    },
+    {
+      "event": "login_origin",
+      "requestId": "876fc4b59f881e6932a727d2d7a18f47",
+      "origin": {
+        "present": false,
+        "opaque": false,
+        "canonical": false,
+        "scheme": "absent",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedOrigin": {
+        "present": false,
+        "opaque": false,
+        "canonical": false,
+        "scheme": "absent",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedHostMatchesPublic": false,
+      "forwardedHeadersTrusted": false,
+      "peerLoopback": true
+    },
+    {
+      "event": "login_origin",
+      "requestId": "773f7e9ec82b1891ebe2eb3bbb340faf",
+      "origin": {
+        "present": true,
+        "opaque": true,
+        "canonical": false,
+        "scheme": "other",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedOrigin": {
+        "present": false,
+        "opaque": false,
+        "canonical": false,
+        "scheme": "absent",
+        "effectivePort": null,
+        "matchesConfiguredPublic": false,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "forwardedHostMatchesPublic": false,
+      "forwardedHeadersTrusted": false,
+      "peerLoopback": true
+    }
+  ]
+}

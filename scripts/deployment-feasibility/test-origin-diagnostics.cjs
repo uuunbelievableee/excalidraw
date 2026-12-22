@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');
+const {originDiagnostic:d}=require('./origin-diagnostics.cjs');
+const {createAuthorityPolicy}=require('./internal-proxy-authority.cjs');
+const pub='https://private-capability.example.test',parent='https://board.example.test';
+let r=d(pub,pub,[parent],pub);assert(r.matchesConfiguredPublic&&r.matchesIframe&&!r.matchesParent);
+r=d(parent,pub,[parent],pub);assert(r.matchesParent&&!r.matchesConfiguredPublic&&!r.matchesIframe);
+r=d('null',pub,[parent],pub);assert(r.opaque&&!r.canonical&&!r.matchesConfiguredPublic);
+r=d(undefined,pub,[parent],pub);assert(!r.present&&r.scheme==='absent');
+r=d('http://localhost:8092',pub,[parent],pub);assert(r.matchesKnownInternalHttp&&!r.matchesConfiguredPublic&&r.effectivePort===8092);
+r=d('https://user:secret@private-capability.example.test',pub,[parent],pub);assert(!r.canonical);assert(!JSON.stringify(r).includes('secret'));
+r=d('https://untrusted-secret.example.test',pub,[parent],pub);assert(!r.matchesIframe);assert(!JSON.stringify(r).includes('untrusted-secret'));
+const p=createAuthorityPolicy(pub);for(const value of ['null',undefined,parent,'http://localhost:8092'])assert(!p.permitsOrigin(value));assert(p.permitsOrigin(pub));
+console.log('7 origin classification cases passed; parent/iframe/public separated; null/internal/untrusted still denied.');
