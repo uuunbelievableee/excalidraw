@@ -1,0 +1,178 @@
+{
+  "source": "6761b71b",
+  "browser": {
+    "phase": "open",
+    "preflightAuthorized": true,
+    "openClickedAt": 1797971894092,
+    "openRequestCount": 1,
+    "openRequestAt": 1797971894127,
+    "openTransportFailure": "net::ERR_ABORTED",
+    "failure": "once_auth_failed_at_open",
+    "failureType": "Error",
+    "componentDiagnostics": [
+      {
+        "requestId": "cb98364135d743b887d04100ece5e4c2",
+        "event": "request_failed",
+        "reason": "request_failed"
+      }
+    ]
+  },
+  "server": {
+    "function-invocations": {
+      "retrieved": true,
+      "rows": [
+        {
+          "requestId": "96x7t-1797971898885-aa4947981d82",
+          "requestPath": "/api/vscode/session",
+          "requestMethod": "POST",
+          "httpStatus": 503,
+          "functionDurationMs": 12411,
+          "functionStartType": "cold",
+          "errorCode": ""
+        }
+      ]
+    },
+    "runtime": {
+      "retrieved": true,
+      "rows": [
+        {
+          "kind": "DIAGNOSTIC",
+          "service": "session_api",
+          "event": "response",
+          "requestId": "cb98364135d743b887d04100ece5e4c2",
+          "action": "open",
+          "trigger": "user_open",
+          "httpStatus": 503,
+          "reason": "session_unavailable"
+        },
+        {
+          "kind": "DIAGNOSTIC",
+          "service": "session_api",
+          "event": "failure",
+          "requestId": "cb98364135d743b887d04100ece5e4c2",
+          "action": "open",
+          "trigger": "user_open",
+          "stage": "provider"
+        },
+        {
+          "kind": "TIMING",
+          "requestId": "cb98364135d743b887d04100ece5e4c2",
+          "trigger": "user_open",
+          "stage": "runtime_upload",
+          "durationMs": 8185,
+          "outcome": "failed"
+        },
+        {
+          "kind": "TIMING",
+          "requestId": "cb98364135d743b887d04100ece5e4c2",
+          "trigger": "user_open",
+          "stage": "runtime_probe",
+          "durationMs": 1162,
+          "outcome": "completed"
+        },
+        {
+          "kind": "TIMING",
+          "requestId": "cb98364135d743b887d04100ece5e4c2",
+          "trigger": "user_open",
+          "stage": "sandbox_status",
+          "durationMs": 561,
+          "outcome": "completed"
+        },
+        {
+          "kind": "TIMING",
+          "requestId": "cb98364135d743b887d04100ece5e4c2",
+          "trigger": "user_open",
+          "stage": "sandbox_start",
+          "durationMs": 1932,
+          "outcome": "completed"
+        },
+        {
+          "kind": "TIMING",
+          "requestId": "cb98364135d743b887d04100ece5e4c2",
+          "trigger": "user_open",
+          "stage": "sandbox_status",
+          "durationMs": 540,
+          "outcome": "completed"
+        },
+        {
+          "kind": "DIAGNOSTIC",
+          "service": "session_api",
+          "event": "request",
+          "requestId": "cb98364135d743b887d04100ece5e4c2",
+          "action": "open",
+          "trigger": "user_open"
+        }
+      ]
+    }
+  },
+  "preflight": {
+    "origin": "https://excalidraw-git-codex-l1-once-authorized-editor-unbelievable1.vercel.app",
+    "disabledDeploymentId": "dpl_5b1nda3p398BNbCXhY4GMyG4A3FP",
+    "source": "6761b71b",
+    "branch": "codex/l1-once-authorized-editor",
+    "protected": true,
+    "lifecycle": false,
+    "watchdogPermit": false,
+    "productionBefore": "dpl_p1K6n8rcj59YGoU6uknbEc2EiitQ"
+  },
+  "closeout": {
+    "phase": "finished",
+    "initialSandbox": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 4774,
+      "limitSeconds": 10800,
+      "remainingSeconds": 6026
+    },
+    "finalSandbox": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 4784,
+      "limitSeconds": 10800,
+      "remainingSeconds": 6016
+    },
+    "enabledDeploymentId": "dpl_4L13g547hJAN63BK4kfLhCzuAupk",
+    "enabledPreviewRevoked": true,
+    "temporaryConfigurationRemoved": true,
+    "disabledDeploymentId": "dpl_5yiPDN6k53q2TbPrtypFTtqirUBQ",
+    "disabledPreviewReady": true,
+    "productionUnchanged": true,
+    "events": [
+      {
+        "phase": "preparing_keychain_credentials",
+        "at": "2026-12-22T20:36:10.112481+00:00"
+      },
+      {
+        "phase": "watchdog_ready",
+        "at": "2026-12-22T20:36:12.137087+00:00"
+      },
+      {
+        "phase": "enabled_preview_building",
+        "at": "2026-12-22T20:36:22.922441+00:00"
+      },
+      {
+        "phase": "ready_for_single_open",
+        "at": "2026-12-22T20:38:12.946339+00:00"
+      },
+      {
+        "phase": "sandbox_cleanup_finished",
+        "at": "2026-12-22T20:38:32.009144+00:00"
+      },
+      {
+        "phase": "finished",
+        "at": "2026-12-22T20:40:41.458832+00:00"
+      }
+    ]
+  },
+  "proxyCleanupConfirmed": false,
+  "deploymentSafety": {
+    "previewProtection": "all_except_custom_domains",
+    "productionUnchanged": true,
+    "restoredReady": true,
+    "restoredSource": "6761b71b",
+    "canonicalAliasConfirmed": true,
+    "oldDeploymentLookupRejected": true,
+    "oldEnabledDeploymentAbsentFromList": true,
+    "anonymousPreviewFirstStatus": 302
+  }
+}

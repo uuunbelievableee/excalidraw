@@ -1,5 +1,9 @@
 # L1 恢复入口
 
+## 单次授权真实验收（2026-12-23 北京时间）
+
+`6761b71b` 受保护 Preview 单次 open 已真实发出；浏览器 ERR_ABORTED 与服务端 HTTP 503 关联一致，首个失败阶段 runtime_upload（8.185 秒，函数总耗时 12.411 秒）。票据、工作台及 Python 本轮未到达。GET 确认 stopped、剩余 6016 秒，已撤销启用部署并恢复停用 Preview Ready，临时凭证及许可清理，Production 未变。见[验收报告](milestones/l1-course-native-zero-cost/one-auth-online-20261223/README.md)。不自动重试，保留离线成功检查点及历史线上功能成果。
+
 ## 单次授权离线检查点（2026-12-23）
 
 独立分支 `codex/l1-once-authorized-editor` 基于 `a3430b58` 实现短时一次性授权票据，保留密码认证与独立看门狗。真实本地 Chrome/code-server 21/21、Vitest 99/99、Python 10/10，旧密码代理回归通过。详情与下一轮步骤见[单次授权离线验收](milestones/l1-course-native-zero-cost/one-auth-offline-20261223/README.md)。真实官方预览转发与点击 Vs 到工作台可操作 30 秒仍待验证；获得明确运行授权前保持生命周期关闭。
