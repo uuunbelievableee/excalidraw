@@ -1,6 +1,8 @@
 # L1 恢复入口
 
-状态：内部代理已接入现有 Provider / 会话 API，离线验证完成，当前阶段仅更新受保护 Preview。生命周期与 watchdog-ready 保持 false，不配置 Lab Token；等待最终真实线上验收授权，不启动沙箱、不修改 Production。
+状态：真实线上已打通会话 open 200、8092 iframe 与网关表单；提交第一层登录后卡住，未完成工作台/Python 验收。2026-12-22T15:25:34Z 固定身份 GET 确认 stopped，停用 Preview 已 Ready，生命周期/看门狗许可 false、临时 Token 已移除。当前只进行用户授权的本机 Keychain 接入，不自动重启或部署。
+
+最新：[线上实际记录](milestones/l1-course-native-zero-cost/online-run-20261222/README.md)、[Keychain 使用说明](scripts/OPENLABS_KEYCHAIN.md)。仅课程 Preview 访问密钥已实际迁移；Lab Token 首次隐藏导入、code-server/本轮网关首次可信读取后方可缓存，不为填缓存启动沙箱。
 
 最新恢复说明：[内部代理集成记录](milestones/l1-course-native-zero-cost/internal-proxy-integration-20261222/README.md)。部署实际结果在同目录 DEPLOYMENT.json。下方旧时间线是历史记录，以本条及最新集成记录为准。保留 8ad72054、内部 HTTPS 成功标签与方案 B 全部里程碑。
 

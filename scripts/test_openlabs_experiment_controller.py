@@ -30,6 +30,13 @@ def wait_for_phase(state_file: Path, phases: set[str], timeout: float = 6.0) -> 
 
 
 class DetachedWatchdogTests(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        import openlabs_experiment_controller as controller
+        patcher = patch.object(controller, '_obtain_lab_token', side_effect=lambda **kwargs: controller.getpass.getpass('Lab Token (hidden input): '))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_managed_runner_exit_requests_watchdog_stop(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         import openlabs_experiment_controller as controller

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+import openlabs_credentials as credentials
 from openlabs_runtime import EXPECTED, OpenLabs, OpenLabsRequestFailure
 from openlabs_session_gateway_probe import ProbeFailure, run_comparison
 
@@ -350,8 +351,40 @@ def issue_preview(client: Any) -> tuple[str, str, str]:
     )
 
 
-def copy_existing_code_server_password(client: Any, *, copy_to_clipboard: bool = True) -> str | None:
+def _obtain_lab_token(*, prepare_editor: bool = False) -> str:
+    def prompt(label):
+        _notify_operator("L1：需要首次保存 Lab Token", "请在当前终端隐藏输入一次；之后从 macOS Keychain 按需读取。")
+        return getpass.getpass(label)
+    if sys.platform == 'darwin':
+        # Resolve cached editor-password permission before any experiment budget is armed.
+        if prepare_editor:
+            credentials.load('code-server-password', credentials.SANDBOX_SCOPE)
+        return credentials.obtain_lab_token(prompt=prompt)
+    return prompt("Lab Token (hidden input, entered once): ")
+
+
+def _local_credential(values: dict[str, str], field: str, kind: str, scope: str) -> str:
+    if not scope or scope == 'local:':
+        raise RuntimeError('credential_scope_invalid')
+    cached = credentials.load(kind, scope) if sys.platform == 'darwin' else None
+    configured = values.get(field)
+    if cached and configured and cached != configured:
+        raise RuntimeError("keychain_configuration_mismatch")
+    value = cached or credentials.validate(kind, configured)
+    if not cached and sys.platform == 'darwin':
+        credentials.store(kind, value, scope)
+    return value
+
+
+def copy_existing_code_server_password(client: Any, *, copy_to_clipboard: bool = True, use_keychain: bool = False) -> str | None:
     """Verify metadata; automated consumers may request memory-only delivery."""
+    if use_keychain:
+        cached = credentials.load('code-server-password', credentials.SANDBOX_SCOPE)
+        if cached is not None:
+            if not copy_to_clipboard:
+                return cached
+            credentials.copy_value(cached, notify=lambda: _notify_operator('L1：code-server 密码已复制', '仅在已确认的 code-server 登录页粘贴并提交。'))
+            return None
     if _snapshot(client)["state"] != "started":
         raise RuntimeError("password_copy_requires_started_pinned_sandbox")
     remote = (
@@ -383,6 +416,11 @@ def copy_existing_code_server_password(client: Any, *, copy_to_clipboard: bool =
         or not re.fullmatch(r"[A-Za-z0-9_-]+", password)
     ):
         raise RuntimeError("existing_password_verification_failed")
+    if use_keychain:
+        credentials.store('code-server-password', password, credentials.SANDBOX_SCOPE)
+        if copy_to_clipboard:
+            credentials.copy_value(password, notify=lambda: _notify_operator('L1：code-server 密码已复制', '仅在已确认的 code-server 登录页粘贴并提交。'))
+            return None
     if not copy_to_clipboard:
         return password
     subprocess.run(["/usr/bin/pbcopy"], input=password.encode(), check=True)
@@ -395,39 +433,23 @@ def copy_existing_code_server_password(client: Any, *, copy_to_clipboard: bool =
 
 
 def copy_application_access_key(env_file: str) -> None:
-    """Copy only the configured local app key; never print or persist it."""
+    """Scope the Keychain entry to this exact board, never the Mock environment."""
     values = _load_env_file(env_file)
-    key = values.get("VSCODE_SESSION_ACCESS_KEY", "")
-    if not re.fullmatch(r"[a-f0-9]{64}", key):
-        raise RuntimeError("application_access_key_invalid")
     try:
-        subprocess.run(["/usr/bin/pbcopy"], input=key.encode(), check=True)
-        copied = subprocess.run(["/usr/bin/pbpaste"], capture_output=True, check=True).stdout == key.encode()
-    except (OSError, subprocess.SubprocessError) as error:
-        raise RuntimeError("application_access_key_clipboard_failed") from error
+        value = _local_credential(values, 'VSCODE_SESSION_ACCESS_KEY', 'board-access-key', values.get('VSCODE_SESSION_ORIGIN', ''))
+        credentials.copy_value(value, notify=lambda: _notify_operator('L1：白板访问密钥已复制', '仅在当前白板的“编辑器访问授权”页粘贴并点击授权。'))
     finally:
-        key = ""
         values.clear()
-    if not copied:
-        raise RuntimeError("application_access_key_clipboard_unverified")
 
 
 def copy_gateway_access_password(env_file: str) -> None:
-    """Copy the existing gateway password only after an explicit local request."""
+    """Retain separate local gateway and board scopes."""
     values = _load_env_file(env_file)
-    password = values.get("VSCODE_GATEWAY_ACCESS_PASSWORD", "")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", password):
-        raise RuntimeError("gateway_password_invalid")
     try:
-        subprocess.run(["/usr/bin/pbcopy"], input=password.encode(), check=True)
-        copied = subprocess.run(["/usr/bin/pbpaste"], capture_output=True, check=True).stdout == password.encode()
-    except (OSError, subprocess.SubprocessError) as error:
-        raise RuntimeError("gateway_password_clipboard_failed") from error
+        value = _local_credential(values, 'VSCODE_GATEWAY_ACCESS_PASSWORD', 'gateway-password', 'local:' + values.get('VSCODE_SESSION_ORIGIN', ''))
+        credentials.copy_value(value, notify=lambda: _notify_operator('L1：网关密码已复制', '仅在已确认的 Gateway password 页粘贴并点击 Continue。'))
     finally:
-        password = ""
         values.clear()
-    if not copied:
-        raise RuntimeError("gateway_password_clipboard_unverified")
 
 
 def _handle_product_action_requests(client: Any, env_file: str, state_dir: Path) -> None:
@@ -447,7 +469,7 @@ def _handle_product_action_requests(client: Any, env_file: str, state_dir: Path)
             _notify_operator("AI Builder L1: whiteboard acceptance", message)
     actions = {
         "copy-gateway-password": lambda: copy_gateway_access_password(env_file),
-        "copy-code-server-password": lambda: copy_existing_code_server_password(client),
+        "copy-code-server-password": lambda: copy_existing_code_server_password(client, use_keychain=sys.platform == "darwin"),
     }
     for name, action in actions.items():
         request = state_dir / f"{name}.request"
@@ -1180,6 +1202,12 @@ def _load_env_file(path: str) -> dict[str, str]:
             key, value = line.split("=", 1)
             if re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
                 values[key] = value
+    if values.get('OPENLABS_CREDENTIAL_STORE') == 'keychain':
+        for field, kind, scope in [
+            ('VSCODE_SESSION_ACCESS_KEY', 'board-access-key', values.get('VSCODE_SESSION_ORIGIN', '')),
+            ('VSCODE_GATEWAY_ACCESS_PASSWORD', 'gateway-password', 'local:' + values.get('VSCODE_SESSION_ORIGIN', '')),
+        ]:
+            values[field] = _local_credential(values, field, kind, scope)
     return values
 
 
@@ -2049,7 +2077,7 @@ def main() -> int:
         if _runtime_dir_path().exists():
             print('CONTROLLER_ABORTED: reconcile existing watchdog first.', file=sys.stderr)
             return 2
-        token = getpass.getpass('Lab Token (hidden input, entered once): ')
+        token = _obtain_lab_token(prepare_editor=True)
         if not token.startswith('plk_'):
             return 2
         state_dir = _new_runtime_dir()
@@ -2083,12 +2111,7 @@ def main() -> int:
             return 1
         finally:
             shutil.rmtree(state_dir, ignore_errors=True)
-    _notify_operator(
-        "AI Builder L1: Lab Token required",
-        "Enter the Lab Token once at the hidden prompt in this Terminal. "
-        "The controller will run the experiment automatically.",
-    )
-    token = getpass.getpass("Lab Token (hidden input, entered once): ")
+    token = _obtain_lab_token(prepare_editor=True)
     if not token.startswith("plk_"):
         print("CONTROLLER_ABORTED: invalid credential format.", file=sys.stderr)
         return 2

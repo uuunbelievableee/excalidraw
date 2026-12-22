@@ -1,0 +1,10 @@
+{
+  "focusedAndControllerTests": 55,
+  "passed": 55,
+  "nativeKeychainSmoke": "create/read/update/delete passed; disposable item removed",
+  "currentPreviewKey": "migrated and read-back verified; temporary plaintext file removed",
+  "labToken": "not yet imported; first hidden input before budget will save it",
+  "gatewayAndCodeServer": "cache only after verified retrieval, do not start sandbox to fill cache",
+  "newCloudOperations": 0,
+  "newDeploymentsForKeychainChange": 0
+}
