@@ -1,5 +1,9 @@
 # L1 恢复入口
 
+## 最新线上新文件验收（2026-12-23）
+
+源码 `6a22d8d4` 实际线上单次 open 200、双重认证、工作台、18 次 WS 101；用户新建保存 `happy.py`、运行输出 `L1_ACCEPTANCE_OK`、刷新保留内容，浏览器截图确认文件及终端。此前 hello.py、Ctrl+C 已通过，累计核心功能验收记录完整。30 秒性能要求仍未完成，真实 API cold invocation 12.477s（阶段合计 12.453s），点击/首次终端回显未精确捕获。固定身份 GET 18:44:46.600105 UTC 确认为 stopped，剩余 6325 秒；已撤销启用部署、清理代理和临时配置，停用 Preview `dpl_562SiS5LkzcV9XChbChcsxWC5c5D` Ready，保护保持且 Production 未变。见[本轮真实验收报告](milestones/l1-course-native-zero-cost/online-new-file-20261223/README.md)。无需重复核心功能实验，不自动启动下一轮。
+
 ## 最新线上真实计时（2026-12-23）
 
 优化源码 `6a22d8d4` 已实际部署并完成单次 open HTTP 200、双重密码、iframe 完整工作台。真实函数调用 11.848 秒（hot invocation，沙箱初始 stopped），阶段合计 11.828 秒，8080 就绪验证 5.515 秒为最大单段，runtime 命中且未重复 editor_check。终端回显、新文件保存及刷新未完成，30 秒要求未通过，保留核心功能里程碑。原看门狗 GET 于 18:24:19.936564 UTC 确认 stopped，剩余 6927 秒；临时代理清理，启用部署撤销，停用 Preview `dpl_3Y9SNYgRFEaR13TX7J9aQrPfDR3x` Ready、保护及 Production 未变、临时 keys 移除。详见 [真实计时与证据](milestones/l1-course-native-zero-cost/online-cold-timing-20261223/README.md)。不自动开启下一轮。

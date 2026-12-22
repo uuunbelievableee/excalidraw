@@ -1,0 +1,26 @@
+[
+  {
+    "requestId": "wfgm8-1797964497389-943651a96b05",
+    "httpStatus": 200,
+    "functionDurationMs": 2379,
+    "functionStartType": "hot",
+    "requestPath": "/api/vscode/session",
+    "errorCode": ""
+  },
+  {
+    "requestId": "5456c-1797964490863-9f0c59f9425b",
+    "httpStatus": 503,
+    "functionDurationMs": 2523,
+    "functionStartType": "hot",
+    "requestPath": "/api/vscode/session",
+    "errorCode": ""
+  },
+  {
+    "requestId": "w9gbv-1797964482307-a66281e9f975",
+    "httpStatus": 200,
+    "functionDurationMs": 12477,
+    "functionStartType": "cold",
+    "requestPath": "/api/vscode/session",
+    "errorCode": ""
+  }
+]
