@@ -1,0 +1,18 @@
+{
+  "openClickedAt": "2026-12-22T18:18:21.495Z",
+  "actualClickCount": 1,
+  "buttonHitConfirmed": true,
+  "gatewayFormObservedAt": "2026-12-22T18:19:32.949069+00:00",
+  "iframeCount": 1,
+  "openRequestId": "57ec3e62cc6646bdacbf20fd65f42ecc",
+  "openHttpStatus": 200,
+  "gatewayLoginPassed": true,
+  "codeServerFormObservedAt": "2026-12-22T18:21:21.397005+00:00",
+  "codeServerLoginPassed": true,
+  "workbenchLoaded": true,
+  "workbenchObservedAt": "2026-12-22T18:23:26.917Z",
+  "terminalReady": false,
+  "newFileCreated": false,
+  "refreshPersistence": "not executed; remaining deadline",
+  "extension": "not applied: immutable deployment and watchdog cutoff could not be safely synchronized before deadline"
+}

@@ -1,5 +1,9 @@
 # L1 恢复入口
 
+## 最新线上真实计时（2026-12-23）
+
+优化源码 `6a22d8d4` 已实际部署并完成单次 open HTTP 200、双重密码、iframe 完整工作台。真实函数调用 11.848 秒（hot invocation，沙箱初始 stopped），阶段合计 11.828 秒，8080 就绪验证 5.515 秒为最大单段，runtime 命中且未重复 editor_check。终端回显、新文件保存及刷新未完成，30 秒要求未通过，保留核心功能里程碑。原看门狗 GET 于 18:24:19.936564 UTC 确认 stopped，剩余 6927 秒；临时代理清理，启用部署撤销，停用 Preview `dpl_3Y9SNYgRFEaR13TX7J9aQrPfDR3x` Ready、保护及 Production 未变、临时 keys 移除。详见 [真实计时与证据](milestones/l1-course-native-zero-cost/online-cold-timing-20261223/README.md)。不自动开启下一轮。
+
 ## 最新冷启动离线准备（2026-12-23）
 
 已核查 45.836 秒历史函数调用的完整路径，消除同一 open 重复的 8080 全套健康认证和远端 exec，并新增请求 ID 关联阶段耗时。89 项 API 回归及显式类型检查通过；新建独立 hello.py、运行及文件哈希的 shell 离线验证通过。真实冷启动以及编辑器新文件保存仍待验收。详见 [调用链分析与下一轮步骤](milestones/l1-course-native-zero-cost/STARTUP-CALL-CHAIN-20261223.md)。保持现有线上核心功能标签，当前仅本地准备，未部署或启动沙箱。

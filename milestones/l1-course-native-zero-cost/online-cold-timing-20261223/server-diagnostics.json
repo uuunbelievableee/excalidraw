@@ -1,0 +1,128 @@
+[
+  {
+    "event": "response",
+    "requestId": "57ec3e62cc6646bdacbf20fd65f42ecc",
+    "action": "open",
+    "trigger": "user_open",
+    "httpStatus": 200,
+    "provider": "openlabs"
+  },
+  {
+    "requestId": "57ec3e62cc6646bdacbf20fd65f42ecc",
+    "trigger": "user_open",
+    "stage": "apply",
+    "durationMs": 1169,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "57ec3e62cc6646bdacbf20fd65f42ecc",
+    "trigger": "user_open",
+    "stage": "preview_signing",
+    "durationMs": 705,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "57ec3e62cc6646bdacbf20fd65f42ecc",
+    "trigger": "user_open",
+    "stage": "inspect",
+    "durationMs": 991,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "57ec3e62cc6646bdacbf20fd65f42ecc",
+    "trigger": "user_open",
+    "stage": "editor",
+    "durationMs": 5515,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "57ec3e62cc6646bdacbf20fd65f42ecc",
+    "trigger": "user_open",
+    "stage": "runtime_probe",
+    "durationMs": 920,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "57ec3e62cc6646bdacbf20fd65f42ecc",
+    "trigger": "user_open",
+    "stage": "sandbox_status",
+    "durationMs": 431,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "57ec3e62cc6646bdacbf20fd65f42ecc",
+    "trigger": "user_open",
+    "stage": "sandbox_start",
+    "durationMs": 1639,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "57ec3e62cc6646bdacbf20fd65f42ecc",
+    "trigger": "user_open",
+    "stage": "sandbox_status",
+    "durationMs": 458,
+    "outcome": "completed"
+  },
+  {
+    "event": "request",
+    "requestId": "57ec3e62cc6646bdacbf20fd65f42ecc",
+    "action": "open",
+    "trigger": "user_open"
+  },
+  {
+    "event": "response",
+    "requestId": "b0765e7b162c4de089a00595820e05bf",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "httpStatus": 503,
+    "reason": "session_unavailable"
+  },
+  {
+    "event": "failure",
+    "requestId": "b0765e7b162c4de089a00595820e05bf",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "stage": "provider"
+  },
+  {
+    "requestId": "b0765e7b162c4de089a00595820e05bf",
+    "trigger": "component_mount",
+    "stage": "sandbox_status",
+    "durationMs": 521,
+    "outcome": "completed"
+  },
+  {
+    "event": "request",
+    "requestId": "b0765e7b162c4de089a00595820e05bf",
+    "action": "refresh",
+    "trigger": "component_mount"
+  },
+  {
+    "event": "response",
+    "requestId": "5c4cbb3bfce946ae99db9d01748604e3",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "httpStatus": 503,
+    "reason": "session_unavailable"
+  },
+  {
+    "event": "failure",
+    "requestId": "5c4cbb3bfce946ae99db9d01748604e3",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "stage": "provider"
+  },
+  {
+    "requestId": "5c4cbb3bfce946ae99db9d01748604e3",
+    "trigger": "component_mount",
+    "stage": "sandbox_status",
+    "durationMs": 581,
+    "outcome": "completed"
+  },
+  {
+    "event": "request",
+    "requestId": "5c4cbb3bfce946ae99db9d01748604e3",
+    "action": "refresh",
+    "trigger": "component_mount"
+  }
+]

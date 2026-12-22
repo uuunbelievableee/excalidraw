@@ -1,0 +1,42 @@
+[
+  {
+    "requestId": "hd2bv-1797963854246-73e5f2f28478",
+    "httpStatus": 503,
+    "functionDurationMs": 4599,
+    "functionStartType": "hot",
+    "requestPath": "/api/vscode/session",
+    "errorCode": ""
+  },
+  {
+    "requestId": "zx55c-1797963836476-0caa3b157a16",
+    "httpStatus": 200,
+    "functionDurationMs": 4784,
+    "functionStartType": "cold",
+    "requestPath": "/api/vscode/session",
+    "errorCode": ""
+  },
+  {
+    "requestId": "zx55c-1797963506390-658a9e271620",
+    "httpStatus": 200,
+    "functionDurationMs": 11848,
+    "functionStartType": "hot",
+    "requestPath": "/api/vscode/session",
+    "errorCode": ""
+  },
+  {
+    "requestId": "xjj9r-1797963505231-2feabfd4c92a",
+    "httpStatus": 503,
+    "functionDurationMs": 533,
+    "functionStartType": "hot",
+    "requestPath": "/api/vscode/session",
+    "errorCode": ""
+  },
+  {
+    "requestId": "58nvk-1797963498931-e6a14cc4a97c",
+    "httpStatus": 503,
+    "functionDurationMs": 618,
+    "functionStartType": "cold",
+    "requestPath": "/api/vscode/session",
+    "errorCode": ""
+  }
+]
