@@ -47,6 +47,30 @@ def observe(home):
     except (OSError,ValueError,TypeError,AttributeError):
         return {**snapshot,'failureCode':'configuration_unverified'}
 
+def confirm_process_absent(home=None,proc_root='/proc'):
+    """Positive absence evidence only; unreadable /proc or a live port refuses start."""
+    home=Path(home) if home is not None else Path.home()
+    result={'absenceConfirmed':False,'inspectionComplete':False,'portListening':verified.occupied(),'matchingProcesses':0}
+    if result['portListening']:return result
+    bases=[str(home/'.local/lib'/('code-server-'+verified.VERSION+'-linux-'+arch)) for arch in ('amd64','arm64')]
+    root=Path(proc_root)
+    try:entries=list(root.iterdir())
+    except OSError:return result
+    complete=True
+    for entry in entries:
+        if not entry.name.isdigit():continue
+        try:
+            args=entry.joinpath('cmdline').read_bytes().split(b'\0')
+            executable=str(entry.joinpath('exe').resolve(strict=True))
+        except FileNotFoundError:continue
+        except OSError:complete=False;continue
+        if any(base.encode() in arg for base in bases for arg in args) or any(executable.startswith(base+'/') for base in bases):
+            result['matchingProcesses']+=1
+    result['inspectionComplete']=complete
+    result['absenceConfirmed']=complete and result['matchingProcesses']==0
+    return result
+
+
 def authenticated_check(home,snapshot):
     config=home/'.config/code-server/config.yaml';manifest=home/'.local/state/ai-builder-init/authentication.json'
     try:

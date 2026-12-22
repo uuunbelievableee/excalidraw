@@ -71,4 +71,24 @@ class ReadonlyHealthTests(unittest.TestCase):
         with patch.object(h.verified,'health') as health:r=h.authenticated_check(self.home,{})
         self.assertEqual(r['failureCode'],'configuration_unverified');health.assert_not_called()
 
+class ProcessAbsenceTests(unittest.TestCase):
+    def test_absence_and_matching_process_are_distinct(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);proc=root/'proc';proc.mkdir()
+            with patch.object(h.verified,'occupied',return_value=False):
+                self.assertTrue(h.confirm_process_absent(root,proc)['absenceConfirmed'])
+                entry=proc/'42';entry.mkdir();(entry/'cmdline').write_bytes(str(root/'.local/lib/code-server-4.146.0-linux-amd64/bin/code-server').encode())
+                (entry/'exe').symlink_to(sys.executable)
+                result=h.confirm_process_absent(root,proc)
+                self.assertFalse(result['absenceConfirmed']);self.assertEqual(result['matchingProcesses'],1)
+
+    def test_unreadable_proc_or_live_port_never_confirms_absence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(h.verified,'occupied',return_value=False):
+                self.assertFalse(h.confirm_process_absent(directory,Path(directory)/'missing')['absenceConfirmed'])
+                with patch.object(Path,'iterdir',side_effect=PermissionError('DO_NOT_LOG')):
+                    self.assertFalse(h.confirm_process_absent(directory,directory)['absenceConfirmed'])
+            with patch.object(h.verified,'occupied',return_value=True):
+                self.assertFalse(h.confirm_process_absent(directory,directory)['absenceConfirmed'])
+
 if __name__=='__main__':unittest.main()
