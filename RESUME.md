@@ -1,6 +1,6 @@
 # L1 恢复入口
 
-状态：真实实验暂停。8080 就绪检查已完成离线修复，等待新的明确运行授权；不自动恢复或重启，不修改 Production。
+状态：真实内部 HTTPS 代理链路已通过并停机，等待用户授权最小 Preview 集成；不自动恢复、部署或重启，不修改 Production。
 
 ## 当前成果
 
@@ -68,3 +68,5 @@
 最新文档加载离线核查：历史配置在真实本地 Chrome 复现父页面 HTTP 502、无重定向；Playwright 追加末尾 <-loopback> 使本地父页面经网络代理。仅修正绕过顺序后父页面恢复 200，已接入原临时 runner 并补齐脱敏文档分类/状态/重定向取证。401 表单确实可见，临时 200 对照没有改善，不改登录响应或认证。真实 Chrome 无头模式 + 真 code-server 密码、资源拒绝、Cookie、代理侧 WS 101 及双向帧回归通过；可见模式的表单自动提交仍未通过，不能宣称完全修复。详见[本地回归报告](milestones/l1-course-native-zero-cost/iframe-document-offline-20261222/README.md)。本轮已停，不启动云端；下轮须新授权并先确认浏览器模式与交互预检。
 
 最新真实无头代理实验已结束：父页面200、官方预览iframe GET401，表单确实提交；首个失败为 POST /_local-gateway-login ->403，代理 reason=origin_mismatch，密码与 Cookie 尚未校验，授权后 WS 未测。入站 Origin 的安全分类未记录，不能判断缺失/null/重写，未放宽规则。代理已清理，单次STOP+GET确认 stopped，剩余10581秒、使用增加124秒。见[真实证据](milestones/l1-course-native-zero-cost/headless-proxy-run-20261222T021942Z/README.md)。无成功里程碑、无自动重试，本轮未用剪贴板传递凭证。
+
+最新成功：代码 8fd017ee 的真实内部代理链路通过。网关303、code-server密码登录302后工作台200，两层分区Cookie、匿名HTTP/WS401、错误WS Origin403、代理侧两次101及浏览器85发送/129接收帧实际通过；两端确认合法登录 Origin:null，经一次性challenge+密码验证而非无条件放行。实验代理已清理，2026-12-22T11:48:54.960422Z GET确认stopped，剩余10445秒，使用增加136秒。见[成功证据与集成边界](milestones/l1-course-native-zero-cost/internal-proxy-success-20261222/README.md)。仅内部链路成功，不是Vercel白板/Python/30秒完整验收，仍不修改Vercel或自动启动下一轮。

@@ -1,0 +1,378 @@
+{
+  "codeCheckpoint": "8fd017ee",
+  "scope": "real_OpenLabs_HTTPS_internal_proxy_cross_site_login_and_websocket",
+  "passed": true,
+  "execution": {
+    "fixedIdentity": "2026-12-14T18:35:59.828644+00:00",
+    "budgetSeconds": 1200,
+    "reserveSeconds": 300,
+    "codeServerAuthChanged": false,
+    "previewConfigChanged": false,
+    "phase": "finished",
+    "initialGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 219,
+      "limitSeconds": 10800,
+      "remainingSeconds": 10581
+    },
+    "watchdogReady": true,
+    "watchdogPid": 25956,
+    "runtimeDirectory": "/private/tmp/ai-builder-openlabs-watchdog-80580ffed806159f",
+    "startedAt": "2026-12-22T11:46:30.908418+00:00",
+    "runningGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "started",
+      "usedSeconds": 220,
+      "limitSeconds": 10800,
+      "remainingSeconds": 10580
+    },
+    "originalEditorHealth": {
+      "attemptId": "44fd941ee1b6b8a9671e42a5",
+      "processVerified": true,
+      "portListening": true,
+      "port": 8080,
+      "loginHttpStatus": 200,
+      "authenticatedEditorHttpStatus": 200,
+      "installationReused": true,
+      "passwordConfigUnchanged": true,
+      "ready": true,
+      "phase": "ready",
+      "existingProcessStartedOnce": true
+    },
+    "originalEditorBeforeStart": {
+      "processVerified": false,
+      "portListening": false,
+      "port": 8080,
+      "startupMarker": "ready",
+      "failureCode": "process_identity_unverified",
+      "ready": false,
+      "phase": "failed",
+      "attempts": 1,
+      "waitExhausted": false,
+      "healthCommandExitCode": 0,
+      "absenceEvidence": {
+        "absenceConfirmed": true,
+        "inspectionComplete": true,
+        "portListening": false,
+        "matchingProcesses": 0
+      }
+    },
+    "editorStartAttempts": 1,
+    "previewExpiresAt": "2026-12-22T12:47:48.558Z",
+    "proxyPort": 8092,
+    "proxySourceSHA256": "2eba08e7fc85d03b6e1b116268b041449ecdff8a14cc3ec8e38b878b7630d680",
+    "proxyPid": 748,
+    "proxyBrowser": {
+      "phase": "proxy_chain_passed",
+      "passed": true,
+      "responses": [
+        {
+          "route": "/",
+          "status": 401,
+          "method": "GET",
+          "originRequestId": null
+        },
+        {
+          "route": "/_local-gateway-login",
+          "status": 303,
+          "method": "POST",
+          "originRequestId": "6fcfa357ce44b97eaaa50ba4fd1db4f5"
+        },
+        {
+          "route": "/",
+          "status": 302,
+          "method": "GET",
+          "originRequestId": null
+        },
+        {
+          "route": "/login",
+          "status": 200,
+          "method": "GET",
+          "originRequestId": null
+        },
+        {
+          "route": "/login",
+          "status": 302,
+          "method": "POST",
+          "originRequestId": null
+        },
+        {
+          "route": "/",
+          "status": 302,
+          "method": "GET",
+          "originRequestId": null
+        },
+        {
+          "route": "/",
+          "status": 200,
+          "method": "GET",
+          "originRequestId": null
+        }
+      ],
+      "websocket": {
+        "sent": 85,
+        "received": 129
+      },
+      "checks": {
+        "anonymousHttpStatus": 401,
+        "anonymousWsStatus": 401,
+        "wrongOriginWsStatus": 403,
+        "workbenchLoaded": true,
+        "partitionedEditorCookie": true,
+        "bidirectionalFrames": true
+      },
+      "clientLoginOrigins": [
+        {
+          "origin": {
+            "present": true,
+            "opaque": true,
+            "canonical": false,
+            "scheme": "other",
+            "effectivePort": null,
+            "matchesConfiguredPublic": false,
+            "matchesParent": false,
+            "matchesIframe": false,
+            "matchesKnownInternalHttp": false,
+            "loopbackHostname": false
+          },
+          "iframeSecurityOrigin": {
+            "present": true,
+            "opaque": false,
+            "canonical": true,
+            "scheme": "https",
+            "effectivePort": 443,
+            "matchesConfiguredPublic": true,
+            "matchesParent": false,
+            "matchesIframe": true,
+            "matchesKnownInternalHttp": false,
+            "loopbackHostname": false
+          }
+        }
+      ],
+      "documents": [
+        {
+          "originClass": "local_parent",
+          "status": 200,
+          "mime": "text/html",
+          "redirectedFromClass": null,
+          "redirectedFromStatus": null,
+          "redirectTargetClass": null
+        },
+        {
+          "originClass": "official_preview",
+          "status": 401,
+          "mime": "text/html",
+          "redirectedFromClass": null,
+          "redirectedFromStatus": null,
+          "redirectTargetClass": null
+        },
+        {
+          "originClass": "official_preview",
+          "status": 303,
+          "mime": "other",
+          "redirectedFromClass": null,
+          "redirectedFromStatus": null,
+          "redirectTargetClass": "official_preview"
+        },
+        {
+          "originClass": "official_preview",
+          "status": 302,
+          "mime": "text/html",
+          "redirectedFromClass": "official_preview",
+          "redirectedFromStatus": 303,
+          "redirectTargetClass": "official_preview"
+        },
+        {
+          "originClass": "official_preview",
+          "status": 200,
+          "mime": "text/html",
+          "redirectedFromClass": "official_preview",
+          "redirectedFromStatus": 302,
+          "redirectTargetClass": null
+        },
+        {
+          "originClass": "official_preview",
+          "status": 302,
+          "mime": "text/html",
+          "redirectedFromClass": null,
+          "redirectedFromStatus": null,
+          "redirectTargetClass": "official_preview"
+        },
+        {
+          "originClass": "official_preview",
+          "status": 302,
+          "mime": "text/html",
+          "redirectedFromClass": "official_preview",
+          "redirectedFromStatus": 302,
+          "redirectTargetClass": "official_preview"
+        },
+        {
+          "originClass": "official_preview",
+          "status": 200,
+          "mime": "text/html",
+          "redirectedFromClass": "official_preview",
+          "redirectedFromStatus": 302,
+          "redirectTargetClass": null
+        },
+        {
+          "originClass": "official_preview",
+          "status": 200,
+          "mime": "text/html",
+          "redirectedFromClass": null,
+          "redirectedFromStatus": null,
+          "redirectTargetClass": null
+        }
+      ],
+      "browserDiagnostics": [
+        {
+          "originClass": "official_preview",
+          "resourceType": "script",
+          "reason": "net::ERR_ABORTED"
+        }
+      ],
+      "cookieResponses": [
+        {
+          "kind": "gateway",
+          "status": 303,
+          "secure": true,
+          "httpOnly": true,
+          "partitioned": true,
+          "sameSiteNone": true
+        },
+        {
+          "kind": "editor",
+          "status": 302,
+          "secure": true,
+          "httpOnly": true,
+          "partitioned": true,
+          "sameSiteNone": true
+        }
+      ],
+      "iframeOrigin": {
+        "present": true,
+        "opaque": false,
+        "canonical": true,
+        "scheme": "https",
+        "effectivePort": 443,
+        "matchesConfiguredPublic": true,
+        "matchesParent": false,
+        "matchesIframe": false,
+        "matchesKnownInternalHttp": false,
+        "loopbackHostname": false
+      },
+      "cookies": [
+        {
+          "name": "excalidraw_local_vscode_gate",
+          "secure": true,
+          "httpOnly": true,
+          "sameSite": "None",
+          "partitioned": true
+        },
+        {
+          "name": "code-server-session",
+          "secure": true,
+          "httpOnly": true,
+          "sameSite": "None",
+          "partitioned": true
+        }
+      ]
+    },
+    "proxyUpgradeEvidence": [
+      {
+        "event": "login_origin",
+        "requestId": "6fcfa357ce44b97eaaa50ba4fd1db4f5",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedHostMatchesPublic": true,
+        "forwardedHeadersTrusted": false,
+        "peerLoopback": true
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      }
+    ],
+    "realProxyChainPassed": true,
+    "previewProductAcceptance": "not_run_no_preview_changes_authorized_this_round",
+    "remoteProxySource": "/tmp/l1-proxy-667e26dbc6282d69.mjs",
+    "proxyCleanup": true,
+    "watchdogExitCode": 0,
+    "watchdogArchives": [
+      "/private/tmp/ai-builder-openlabs-diagnostics/experiment-result-20261222T114854962916Z.json"
+    ],
+    "finalGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 355,
+      "limitSeconds": 10800,
+      "remainingSeconds": 10445
+    }
+  },
+  "independentWatchdog": {
+    "recordedAt": "2026-12-22T11:48:54.962845Z",
+    "sandboxCreatedAt": "2026-12-14T18:35:59.828644+00:00",
+    "budgetSeconds": 1200,
+    "reserveSeconds": 300,
+    "watchdogResult": "stop_confirmed",
+    "stopAttempted": true,
+    "observedStarted": true,
+    "finalGet": {
+      "observedAt": "2026-12-22T11:48:54.960422Z",
+      "identityMatchesPinned": true,
+      "state": "stopped",
+      "usedSeconds": 355,
+      "limitSeconds": 10800,
+      "remainingSeconds": 10445
+    },
+    "finalGetError": null,
+    "controller": {
+      "stage": "not_recorded"
+    },
+    "localServicesStopped": {
+      "vite": true,
+      "gateway": true
+    }
+  },
+  "usageDeltaSeconds": 136,
+  "assessment": {
+    "hostAndOriginFixValidated": true,
+    "gatewayPasswordLogin": true,
+    "codeServerPasswordLogin": true,
+    "bothPartitionedCookies": true,
+    "anonymousHttpAndWsDenied": true,
+    "wrongOriginWsDenied": true,
+    "realEditor101AndDuplexFrames": true,
+    "originCorrelationConfirmed": true,
+    "vscodeWorkbenchLoaded": true,
+    "vercelProductAcceptanceExecuted": false,
+    "pythonProductAcceptanceExecuted": false,
+    "officialPreviewNegativeCapabilityValidationExecuted": false
+  }
+}
