@@ -1,0 +1,151 @@
+{
+  "execution": {
+    "fixedIdentity": "2026-12-14T18:35:59.828644+00:00",
+    "budgetSeconds": 1500,
+    "reserveSeconds": 300,
+    "codeServerAuthChanged": false,
+    "previewConfigChanged": false,
+    "phase": "finished",
+    "initialGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 0,
+      "limitSeconds": 10800,
+      "remainingSeconds": 10800
+    },
+    "watchdogReady": true,
+    "watchdogPid": 18295,
+    "runtimeDirectory": "/private/tmp/ai-builder-openlabs-watchdog-80580ffed806159f",
+    "startedAt": "2026-12-22T01:47:44.702845+00:00",
+    "runningGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "started",
+      "usedSeconds": 1,
+      "limitSeconds": 10800,
+      "remainingSeconds": 10799
+    },
+    "originalEditorHealth": {
+      "attemptId": "65fc428ba7afa08a80d3dcb1",
+      "processVerified": true,
+      "portListening": true,
+      "port": 8080,
+      "loginHttpStatus": 200,
+      "authenticatedEditorHttpStatus": 200,
+      "installationReused": true,
+      "passwordConfigUnchanged": true,
+      "ready": true,
+      "phase": "ready",
+      "existingProcessStartedOnce": true
+    },
+    "originalEditorBeforeStart": {
+      "processVerified": false,
+      "portListening": false,
+      "port": 8080,
+      "startupMarker": "ready",
+      "failureCode": "process_identity_unverified",
+      "ready": false,
+      "phase": "failed",
+      "attempts": 1,
+      "waitExhausted": false,
+      "healthCommandExitCode": 0,
+      "absenceEvidence": {
+        "absenceConfirmed": true,
+        "inspectionComplete": true,
+        "portListening": false,
+        "matchingProcesses": 0
+      }
+    },
+    "editorStartAttempts": 1,
+    "previewExpiresAt": "2026-12-22T02:48:50.532Z",
+    "proxyPort": 8092,
+    "proxySourceSHA256": "73a6017b050176f4fd3af18072c33a1208ef19addd91edf498ccded9ebdd9d28",
+    "proxyPid": 740,
+    "lastPasswordPrepared": "gateway",
+    "proxyBrowser": {
+      "phase": "cross_site_gateway_login",
+      "passed": false,
+      "responses": [],
+      "websocket": {
+        "sent": 0,
+        "received": 0
+      },
+      "checks": {
+        "anonymousHttpStatus": 401,
+        "anonymousWsStatus": 401,
+        "wrongOriginWsStatus": 403
+      },
+      "browserDiagnostics": [
+        {
+          "resourceType": "document",
+          "reason": "net::ERR_HTTP_RESPONSE_CODE_FAILURE"
+        }
+      ],
+      "cookieResponses": [],
+      "firstFailurePhase": "cross_site_gateway_login",
+      "errorType": "Error",
+      "reason": "bounded_browser_step_failed",
+      "cookies": []
+    },
+    "proxyUpgradeEvidence": [],
+    "remoteProxySource": "/tmp/l1-proxy-5adb87945a4b92a5.mjs",
+    "proxyCleanup": true,
+    "failedAt": "collect_real_proxy_handshake_result",
+    "failureType": "RuntimeError",
+    "failureReason": "first_proxy_validation_failed",
+    "accessControlConclusion": "insufficient_evidence_no_authentication_switch",
+    "watchdogExitCode": 0,
+    "watchdogArchives": [
+      "/private/tmp/ai-builder-openlabs-diagnostics/experiment-result-20261222T014927063026Z.json"
+    ],
+    "finalGet": {
+      "createdAt": "2026-12-14T18:35:59.828644+00:00",
+      "state": "stopped",
+      "usedSeconds": 95,
+      "limitSeconds": 10800,
+      "remainingSeconds": 10705
+    }
+  },
+  "independentWatchdog": {
+    "recordedAt": "2026-12-22T01:49:27.062837Z",
+    "sandboxCreatedAt": "2026-12-14T18:35:59.828644+00:00",
+    "budgetSeconds": 1500,
+    "reserveSeconds": 300,
+    "watchdogResult": "stop_confirmed",
+    "stopAttempted": true,
+    "observedStarted": true,
+    "finalGet": {
+      "observedAt": "2026-12-22T01:49:27.060014Z",
+      "identityMatchesPinned": true,
+      "state": "stopped",
+      "usedSeconds": 95,
+      "limitSeconds": 10800,
+      "remainingSeconds": 10705
+    },
+    "finalGetError": null,
+    "controller": {
+      "stage": "not_recorded"
+    },
+    "localServicesStopped": {
+      "vite": true,
+      "gateway": true
+    }
+  },
+  "usageDeltaSeconds": 95,
+  "assessment": {
+    "originalEditorStartedOnce": true,
+    "passwordConfigUnchanged": true,
+    "trackedProxySourceMatchesDeployed": true,
+    "proxySourceFile": "scripts/deployment-feasibility/internal-proxy-experiment.mjs",
+    "anonymousHttpStatus": 401,
+    "anonymousWsStatus": 401,
+    "wrongOriginWsStatus": 403,
+    "firstBrowserFailure": "cross_site_gateway_login",
+    "firstNetworkReason": "net::ERR_HTTP_RESPONSE_CODE_FAILURE",
+    "failingDocumentOriginClassRecorded": false,
+    "failingDocumentHttpStatusRecorded": false,
+    "cookieLoginVerified": false,
+    "authenticatedWs101Verified": false,
+    "bidirectionalFramesVerified": false,
+    "fullProxyMilestoneCreated": false
+  }
+}

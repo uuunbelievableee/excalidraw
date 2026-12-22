@@ -62,3 +62,5 @@
 最新验收（基线 9a2198b5）在原 8080 登录页的只读健康命令退出非零时停止，未签发预览或启动代理，尚未验证 Host 修复。具体远端错误未保留，不能断言服务未运行；上一轮浏览器结果已明确排除。单次 STOP 后最终 GET 确认 stopped，剩余 8837 秒，使用增加 7 秒。见[真实收尾记录](milestones/l1-course-native-zero-cost/internal-proxy-run-20261221T205450Z/README.md)。原配置未变，不自动重试或启动 8080。
 
 最新离线修复：仅替换一次性 8080 GET 为实际进程/端口/HTTP 分段判据与有界等待，复用原 cloud_init 健康函数；9 项定向测试通过，未请求 OpenLabs 或启动服务。新只读检查不会自动启动缺失进程，启动原编辑器需另行明确授权。恢复步骤见 [EDITOR-READINESS-RESUME.md](milestones/l1-course-native-zero-cost/EDITOR-READINESS-RESUME.md)。
+
+最新 25 分钟验收已提前结束：确认原进程缺失后单次启动成功，原密码配置未变；8092 官方预览取得匿名 HTTP/WS 401、错误 WS Origin 403，未再记录 host_mismatch。浏览器在跨站文档加载阶段报 ERR_HTTP_RESPONSE_CODE_FAILURE，未到密码提交/Cookie/授权后 WS，失败文档来源类别与 HTTP 状态未保留，不能判断具体故障层。代理已清理，最终 GET stopped，剩余 10705 秒、使用 95 秒。见[本轮真实证据](milestones/l1-course-native-zero-cost/internal-proxy-run-20261222T014744Z/README.md)。不建立完整链路里程碑，不自动下一轮。
