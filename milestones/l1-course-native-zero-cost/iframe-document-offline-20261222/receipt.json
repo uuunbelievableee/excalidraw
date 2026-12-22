@@ -1,0 +1,16 @@
+{
+  "cloudRequestsSent": 0,
+  "localPortsReleased": {
+    "43000": true,
+    "43001": true,
+    "43002": true
+  },
+  "fixtureHomeRemoved": true,
+  "runtimeRunnerBypass": "<-loopback>,127.0.0.1,localhost",
+  "loginResponseFlowChanged": false,
+  "hostPolicyChanged": false,
+  "originPolicyChanged": false,
+  "headlessRealChromePassed": true,
+  "visibleChromeFormSubmissionPassed": false,
+  "elapsedSecondsSinceInitialRepro": 641
+}

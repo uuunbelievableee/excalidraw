@@ -1,0 +1,48 @@
+{
+  "realCodeServerVersion": "4.146.0",
+  "transport": "loopback HTTP; localhost Secure-cookie exception; does not verify public HTTPS",
+  "checks": {
+    "anonymousWsStatus": 401,
+    "wrongOriginWsStatus": 403,
+    "anonymousHttpStatus": 401,
+    "wrongOriginHttpStatus": 403
+  },
+  "responses": [
+    {
+      "path": "/",
+      "method": "GET",
+      "status": 401
+    }
+  ],
+  "websocket": {
+    "sent": 0,
+    "received": 0,
+    "handshakeStatuses": []
+  },
+  "parentRequestCount": 3,
+  "chromeProxyFlags": [
+    "--proxy-server=http://127.0.0.1:7890",
+    "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost"
+  ],
+  "documents": [
+    {
+      "originClass": "local_parent",
+      "status": 200,
+      "contentType": "text/html",
+      "redirectedFromClass": null
+    },
+    {
+      "originClass": "editor_proxy",
+      "status": 401,
+      "contentType": "text/html; charset=utf-8",
+      "redirectedFromClass": null
+    }
+  ],
+  "navigationFailures": [],
+  "parentDirectHttpStatus": 200,
+  "currentStep": "gateway_login",
+  "passed": false,
+  "failureType": "TimeoutError",
+  "failureNetworkCode": null,
+  "failureCode": "bounded_real_browser_validation_failed"
+}
