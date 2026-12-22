@@ -1,0 +1,69 @@
+{
+  "recordedAt": "2026-12-22T13:40:57.050866+00:00",
+  "branch": "deliver/l1-course-native-zero-cost",
+  "sourceCommit": "1783da703ca9d096bd8aea4d4713108fabde4d33",
+  "deploymentId": "dpl_E9QNGUU2qXtPex1wWP5THpdsvCg1",
+  "state": "READY",
+  "production": false,
+  "canonicalUrl": "https://excalidraw-git-deliver-l1-course-native-zero-cost-unbelievable1.vercel.app",
+  "immutableUrl": "https://excalidraw-3d84iy0b3-unbelievable1.vercel.app",
+  "protection": {
+    "deploymentType": "all_except_custom_domains"
+  },
+  "deploymentBypassKeyCreated": false,
+  "anonymousProtection": [
+    {
+      "url": "https://excalidraw-git-deliver-l1-course-native-zero-cost-unbelievable1.vercel.app/",
+      "status": 302,
+      "redirectHost": "vercel.com",
+      "redirectPath": "/sso-api",
+      "vercelAuthenticationPage": true,
+      "protectionObserved": true
+    },
+    {
+      "url": "https://excalidraw-3d84iy0b3-unbelievable1.vercel.app/",
+      "status": 302,
+      "redirectHost": "vercel.com",
+      "redirectPath": "/sso-api",
+      "vercelAuthenticationPage": true,
+      "protectionObserved": true
+    },
+    {
+      "url": "https://excalidraw-git-deliver-l1-course-native-zero-cost-unbelievable1.vercel.app/api/vscode/session",
+      "status": 401,
+      "redirectHost": null,
+      "redirectPath": "",
+      "vercelAuthenticationPage": true,
+      "protectionObserved": true
+    }
+  ],
+  "branchConfig": {
+    "provider": "openlabs-internal-proxy",
+    "lifecycleEnabled": false,
+    "watchdogReady": false,
+    "newSandboxAllowed": false,
+    "authMode": "password",
+    "codeServerAuthEnabled": true,
+    "signedPreviewAuthEnabled": false,
+    "labTokenConfigured": false,
+    "runDeadlineConfigured": false,
+    "applicationSensitiveSecret": "unchanged"
+  },
+  "otherEnvironmentBindings": "unchanged (encrypted metadata compared without decrypting values)",
+  "productionDeploymentBefore": "dpl_p1K6n8rcj59YGoU6uknbEc2EiitQ",
+  "productionDeploymentAfter": "dpl_p1K6n8rcj59YGoU6uknbEc2EiitQ",
+  "configurationCorrection": {
+    "failedDeployment": "dpl_EhnaDiKysMMjg2eSyegXxg8ixmch",
+    "reason": "includeFiles must be string",
+    "fixCommit": "1783da70",
+    "verification": "glob matches exactly five fixed server assets"
+  },
+  "notPerformed": ["OpenLabs GET/START/STOP", "true online editor acceptance", "authenticated application acceptance during this stage", "Production deployment"],
+  "lastSandboxStatusEvidence": {
+    "source": "prior real run, not current GET",
+    "at": "2026-12-22T11:48:54.960422Z",
+    "state": "stopped",
+    "remainingSeconds": 10445
+  },
+  "next": "Await separately authorized final online acceptance; preserve double password auth and independent watchdog; revoke enabled immutable Preview before early STOP."
+}

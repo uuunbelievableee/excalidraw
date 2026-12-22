@@ -1,0 +1,36 @@
+{
+  "baselineCommit": "8ad72054",
+  "baselineTag": "milestone/l1-internal-proxy-https-20261222",
+  "integrationCommit": "0fa2b753",
+  "deploymentSourceCommit": "1783da70",
+  "vitest": {
+    "files": 5,
+    "passed": 84
+  },
+  "runtimeUnitTests": {
+    "passed": 9
+  },
+  "controllerRegression": {
+    "passed": 39
+  },
+  "localServiceRegression": {
+    "passed": true,
+    "upstream": "non-sensitive local fixture",
+    "assertions": ["two password layers retained", "Host/Origin rejection", "CHIPS", "WebSocket 101 and echo", "lease config reload", "expiry exits process", "redacted logs"]
+  },
+  "authorityRegression": true,
+  "originClassificationCases": 7,
+  "productionBuild": "passed",
+  "projectTypecheck": "passed",
+  "apiNodeNextTypecheck": "passed",
+  "targetedTypeScriptLint": "passed",
+  "preExistingSessionTsStyleWarnings": 4,
+  "openLabsRequestsThisStage": 0,
+  "realCloudAcceptance": "not run",
+  "sourceSHA256": {
+    "api/vscode/internal-proxy-client.ts": "11dadb23763cb84d7b8d40bd5b53888edc2634469de1aac680e527ea3a17aa4d",
+    "scripts/openlabs-internal-proxy/runtime.py": "81367fabe35eea3583ab267e52504d6108d68e32043241b66a63aedfa35ea1c6",
+    "scripts/openlabs-internal-proxy/service.mjs": "b7ba79f10ede55d43fb5b66931778b57ff022ccbbe824943b1f77fc9f063a790",
+    "scripts/openlabs_experiment_controller.py": "ef09b087f8233de0262b45ea32f9eebe12c2db8aa3b0daca22f392d103a593c5"
+  }
+}

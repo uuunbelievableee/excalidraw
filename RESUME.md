@@ -7,28 +7,30 @@
 ## 当前成果
 
 - 工作分支：`deliver/l1-course-native-zero-cost`。
-- 已部署代码：`a93eb0a5`；验收记录提交：`700bb96f`。
+- 最新部署源码：`1783da70`（集成提交 `0fa2b753`），Preview Ready；脱敏配置及访问保护证据见最新集成目录。旧 `a93eb0a5` 仅为历史部署。
 - Preview：[课程白板](https://excalidraw-git-deliver-l1-course-native-zero-cost-unbelievable1.vercel.app)。最近归档状态为 Ready，保留 Vercel SSO 和应用访问门禁。
-- 本地生产构建、类型检查及 67 项关键测试通过。
+- 当前生产构建、项目/API 类型检查、84 项 Vitest、9 项租约/接线测试及原控制器 39 项回归通过。
 - 线上已确认：匿名访问跳转 SSO；应用未授权 401、授权成功 200、非规范 Host 403。错误 Origin 已有离线覆盖，尚未独立线上验证。
 - 生命周期关闭时会话 POST 503 是预期安全拒绝，不代表真实编辑器验收通过。
 - 保留 `milestone/l1-course-preview-gated-20261221`、方案 B 成功提交 `5ac2c510`、`milestone/l1-scheme-b-local-functional-20261221` 及全部历史里程碑。
 
-## 等待期间不变的配置
+## 当前保持关闭的配置
 
-仅本分支 Preview：`OPENLABS_SANDBOX_LIFECYCLE_ENABLED=false`、`OPENLABS_ALLOW_NEW_SANDBOX=false`、`OPENLABS_CODE_SERVER_AUTH_MODE=password`、`OPENLABS_CODE_SERVER_AUTH_ENABLED=true`、`OPENLABS_SIGNED_PREVIEW_AUTH_ENABLED=false`。不配置 `OPENLABS_TOKEN`。
+仅本分支 Preview：`VSCODE_SESSION_PROVIDER=openlabs-internal-proxy`、`OPENLABS_WATCHDOG_READY=false`、`OPENLABS_SANDBOX_LIFECYCLE_ENABLED=false`、`OPENLABS_ALLOW_NEW_SANDBOX=false`、`OPENLABS_CODE_SERVER_AUTH_MODE=password`、`OPENLABS_CODE_SERVER_AUTH_ENABLED=true`、`OPENLABS_SIGNED_PREVIEW_AUTH_ENABLED=false`。不配置 `OPENLABS_TOKEN`。
 
 固定沙箱身份：`2026-12-14T18:35:59.828644+00:00`。保留精确 HTTPS Origin 和服务端应用 Secret，不读取或输出凭证。临时密钥副本已清理；浏览器应用授权约一小时有效，恢复时需重新核验。
 
 本阶段未请求 OpenLabs，也没有新的实时 stopped GET。最后归档停机证据见安全门槛报告，不用历史结果推断实时状态。
 
-## 唯一当前外部阻塞
+## 历史签名预览认证门槛（当前不切换无密码模式）
+
+当前内部代理保留双重密码，不以官方预览独立承担认证；该历史门槛不再阻塞本次集成。最终真实线上功能验收仍需用户另行授权。以下为历史未决事项：
 
 **OpenLabs 官方预览认证确认**：需要可信的 HTTP/WebSocket 缺少及无效预览凭据验证方法、预期拒绝行为，以及官方签名预览是否足以独立承担课程编辑器的访问保护。有效期、续签与撤销说明属于同一项确认。管理 API 或 code-server 自身的认证拒绝不能替代预览代理证据；不猜改签名 URL。
 
 具体问题和现有证据见 [安全门槛报告](milestones/l1-course-native-zero-cost/PREVIEW-SECURITY-GATE.md)。未代发任何询问信息。
 
-## 外部阻塞解决后的执行顺序
+## 历史执行顺序（本轮以最新集成记录为准）
 
 1. 由用户明确要求恢复；先阅读本文件及下列证据，核对分支、提交、工作区和现有部署保护。不清理或覆盖已有未提交研究文件，不重复已完成的架构调研或本地功能实验。
 2. 归档官方确认；按已有探针和判定标准确认安全门槛。若仍需真实安全核验，先取得独立限时授权，继续保留密码认证。证据不足则仍停在本门槛。
@@ -41,7 +43,7 @@
 
 - [部署验收](milestones/l1-course-native-zero-cost/PREVIEW-RESULT.md)及[脱敏 HTTP 证据](milestones/l1-course-native-zero-cost/PREVIEW-RESULT.json)
 - [构建与测试记录](milestones/l1-course-native-zero-cost/PREVIEW-READINESS.md)、[交付计划](milestones/l1-course-native-zero-cost/DELIVERY-PLAN.md)
-- 纯交接文档提交仅本地保存，不推送、不触发新部署；远端已部署代码保持 `a93eb0a5`。保留所有其他修改、研究文件、证据和配置，不进行 reset、clean 或标签覆盖。
+- 纯交接文档提交仅本地保存，不推送、不触发新部署；远端已部署代码为 `1783da70`。保留所有其他修改、研究文件、证据和配置，不进行 reset、clean 或标签覆盖。
 
 本交接仅更新文档，没有重新查询部署、修改配置、启动沙箱或运行测试。
 
