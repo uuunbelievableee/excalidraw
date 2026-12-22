@@ -1354,14 +1354,17 @@ async function managedRun(origin, stateDir, localPreflight = false) {
     report.phase = "gateway_login";
     await frame.locator('input[type="password"], .monaco-workbench').first().waitFor({ timeout: 60000 });
     if (await frame.locator('form[action="/_gateway/login"]').isVisible()) {
+      report.gatewayLoginFormObservedAt = Date.now();
       await requestPassword("copy-gateway-password");
       process.stderr.write("Paste the gateway password from the clipboard into Gateway access password and click Continue.\n");
       await frame.locator('form[action="/_gateway/login"]').waitFor({ state: "detached", timeout: 480000 });
       report.gatewayLoginCompleted = true;
+      report.gatewayLoginCompletedAt = Date.now();
     }
     report.phase = "code_server_login";
     await frame.locator('input[type="password"], .monaco-workbench').first().waitFor({ timeout: 60000 });
     if (await frame.locator('input[type="password"]').isVisible()) {
+      report.codeServerLoginFormObservedAt = Date.now();
       await requestPassword("copy-code-server-password");
       process.stderr.write("Paste the existing code-server password from the clipboard and submit its login form.\n");
     }
@@ -1375,30 +1378,43 @@ async function managedRun(origin, stateDir, localPreflight = false) {
     report.operation = "terminal_ready";
     await terminal.waitFor({ timeout: 60000 });
     report.operation = "terminal_type_hello";
-    await terminal.fill("python3 -c \"from pathlib import Path; p=Path('hello.py'); p.exists() or p.write_text('print(\\\"hello from rebuilt OpenLabs\\\")\\n')\" && python3 hello.py");
-    await terminal.press("Enter");
+    // A fresh private directory makes file creation observable and leaves the
+    // existing workspace hello.py untouched. Xterm consumes keyboard events.
+    const testDirectory = `l1-acceptance-${crypto.randomBytes(6).toString("hex")}`;
+    const testFile = `${testDirectory}/hello.py`;
+    const sendTerminal = async (input, command) => {
+      await input.pressSequentially(command);
+      await input.press("Enter");
+    };
+    await sendTerminal(terminal, "echo EDITOR_READY");
+    await frame.locator(".xterm-screen").getByText("EDITOR_READY", { exact: true }).waitFor({ timeout: 30000 });
+    if (typeof report.openClickedAt === "number") report.clickToTerminalReadyMs = Date.now() - report.openClickedAt;
+    await sendTerminal(terminal, `mkdir -m 700 ${testDirectory} && printf '%s\\n' 'print("hello from rebuilt OpenLabs")' > ${testFile} && python3 ${testFile}`);
     report.operation = "observe_python_output";
-    await frame.locator(".xterm-screen").getByText("hello from rebuilt OpenLabs", { exact: false }).waitFor({ timeout: 30000 });
+    await frame.locator(".xterm-screen").getByText("hello from rebuilt OpenLabs", { exact: true }).waitFor({ timeout: 30000 });
     report.pythonOutputObserved = true;
+    if (typeof report.openClickedAt === "number") report.clickToPythonOutputMs = Date.now() - report.openClickedAt;
+    const fileDigest = async () => {
+      const input = frame.locator(".xterm-helper-textarea").last();
+      await input.waitFor({ timeout: 30000 });
+      await sendTerminal(input, `sha256sum ${testFile}`);
+      const pattern = new RegExp(`([a-f0-9]{64})\\s+${testDirectory}/hello\\.py`);
+      await frame.locator(".xterm-screen").getByText(pattern).waitFor({ timeout: 30000 });
+      const match = (await frame.locator(".xterm-screen").innerText()).match(pattern);
+      assert.ok(match);
+      return match[1];
+    };
+    const beforeReload = await fileDigest();
+    const expectedDigest = crypto.createHash("sha256").update('print("hello from rebuilt OpenLabs")\n').digest("hex");
+    assert.equal(beforeReload, expectedDigest);
+    report.newHelloFileSaved = true;
+    report.newHelloFileSHA256 = beforeReload;
     report.operation = "ctrl_c";
-    await terminal.fill("python3 -u -c \"import time; print('__L1_RUNNING__'); time.sleep(300)\"; printf '\\n__L1_INTERRUPTED:%s__\\n' \"$?\"");
-    await terminal.press("Enter");
+    await sendTerminal(terminal, "python3 -u -c \"import time; print('__L1_RUNNING__'); time.sleep(300)\"; printf '\\n__L1_INTERRUPTED:%s__\\n' \"$?\"");
     await frame.locator(".xterm-screen").getByText("__L1_RUNNING__", { exact: true }).waitFor({ timeout: 30000 });
     await terminal.press("Control+c");
     await frame.locator(".xterm-screen").getByText(/__L1_INTERRUPTED:(130|1)__/).waitFor({ timeout: 30000 });
     report.ctrlCConfirmed = true;
-    const fileDigest = async () => {
-      const input = frame.locator(".xterm-helper-textarea").last();
-      await input.waitFor({ timeout: 30000 });
-      await input.fill("python3 -c \"import hashlib,pathlib; print('__L1_FILE_SHA__'+hashlib.sha256(pathlib.Path('hello.py').read_bytes()).hexdigest())\"");
-      await input.press("Enter");
-      await frame.locator(".xterm-screen").getByText(/__L1_FILE_SHA__[a-f0-9]{64}/).waitFor({ timeout: 30000 });
-      const text = await frame.locator(".xterm-screen").innerText();
-      const matches = [...text.matchAll(/__L1_FILE_SHA__([a-f0-9]{64})/g)];
-      assert.ok(matches.length > 0);
-      return matches.at(-1)[1];
-    };
-    const beforeReload = await fileDigest();
     report.operation = "drag_resize";
     await page.keyboard.press("Escape");
     await page.bringToFront();

@@ -10,6 +10,21 @@ import {
 } from "./openlabs-client.js";
 
 export const PINNED_SANDBOX = "2026-12-14T18:35:59.828644+00:00";
+export type ProxyTimingEvent = {
+  stage:
+    | "sandbox_status"
+    | "sandbox_start"
+    | "runtime_probe"
+    | "runtime_upload"
+    | "editor"
+    | "editor_check"
+    | "inspect"
+    | "apply"
+    | "preview_signing";
+  durationMs: number;
+  outcome: "completed" | "failed";
+};
+
 export type ManagedProxyRun = {
   runId: string;
   stopAtMs: number;
@@ -70,10 +85,12 @@ const assets = () => {
 export class InternalProxyClient extends OpenLabsSandboxClient {
   private directory?: string;
   private allowStart = false;
+  private editorReady = false;
   constructor(
     token: string,
     private readonly run: ManagedProxyRun,
     fetchImpl?: typeof fetch,
+    private readonly timing?: (event: ProxyTimingEvent) => void,
   ) {
     super(token, fetchImpl);
   }
@@ -82,13 +99,31 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
       throw new Error("managed_run_expired");
     }
   }
+  private async measure<T>(
+    stage: ProxyTimingEvent["stage"],
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    const started = performance.now();
+    let outcome: ProxyTimingEvent["outcome"] = "failed";
+    try {
+      const result = await operation();
+      outcome = "completed";
+      return result;
+    } finally {
+      this.timing?.({
+        stage,
+        durationMs: Math.round(performance.now() - started),
+        outcome,
+      });
+    }
+  }
   override async getSandbox() {
     this.assertActive();
-    return super.getSandbox();
+    return this.measure("sandbox_status", () => super.getSandbox());
   }
   override async startSandbox() {
     this.assertActive();
-    return super.startSandbox();
+    return this.measure("sandbox_start", () => super.startSandbox());
   }
   override async installCodeServer(): Promise<void> {
     throw new Error("installation_forbidden");
@@ -103,40 +138,47 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
     const directory = `~/.local/state/ai-builder-internal-proxy/runtime-${hash}`;
     // A versioned private payload plus per-upload random staging prevents mixed concurrent uploads.
     const staging = `${directory}.upload-${randomBytes(16).toString("hex")}`;
-    const probe = await this.executeFixedCommand(
-      `test -f ${directory}/.verified && printf ready || printf missing`,
-      { timeout: 5 },
+    const probe = await this.measure("runtime_probe", () =>
+      this.executeFixedCommand(
+        `test -f ${directory}/.verified && printf ready || printf missing`,
+        { timeout: 5 },
+      ),
     );
     if (probe.result !== "ready") {
-      await this.executeFixedCommand(`umask 077; mkdir -p ${staging}`, {
-        timeout: 5,
-      });
-      for (let i = 0; i < payload.length; i += 1024) {
-        this.assertActive();
-        // Base64 alphabet only; no secret/token or caller input is interpolated into shell syntax.
+      await this.measure("runtime_upload", async () => {
+        await this.executeFixedCommand(`umask 077; mkdir -p ${staging}`, {
+          timeout: 5,
+        });
+        for (let i = 0; i < payload.length; i += 1024) {
+          this.assertActive();
+          // Base64 alphabet only; no secret/token or caller input is interpolated into shell syntax.
+          await this.executeFixedCommand(
+            `printf '%s' '${payload.slice(
+              i,
+              i + 1024,
+            )}' >> ${staging}/payload.b64`,
+            { timeout: 5 },
+          );
+        }
+        const setup = `import base64,gzip,hashlib,json,os;from pathlib import Path;p=Path('${staging.replace(
+          "~/",
+          "",
+        )}');p=Path.home()/p;b=base64.b64decode((p/'payload.b64').read_bytes());assert hashlib.sha256(b).hexdigest()=='${hash}';files=json.loads(gzip.decompress(b));[(p/n).write_bytes(base64.b64decode(v)) for n,v in files.items()];[(p/n).chmod(0o600) for n in files];(p/'.verified').write_text('${hash}');target=Path.home()/'${directory.replace(
+          "~/",
+          "",
+        )}';os.rename(p,target) if not target.exists() else __import__('shutil').rmtree(p)`;
         await this.executeFixedCommand(
-          `printf '%s' '${payload.slice(
-            i,
-            i + 1024,
-          )}' >> ${staging}/payload.b64`,
-          { timeout: 5 },
+          `python3 -c '${setup.replaceAll("'", "'\\''")}'`,
+          { timeout: 10 },
         );
-      }
-      const setup = `import base64,gzip,hashlib,json,os;from pathlib import Path;p=Path('${staging.replace(
-        "~/",
-        "",
-      )}');p=Path.home()/p;b=base64.b64decode((p/'payload.b64').read_bytes());assert hashlib.sha256(b).hexdigest()=='${hash}';files=json.loads(gzip.decompress(b));[(p/n).write_bytes(base64.b64decode(v)) for n,v in files.items()];[(p/n).chmod(0o600) for n in files];(p/'.verified').write_text('${hash}');target=Path.home()/'${directory.replace(
-        "~/",
-        "",
-      )}';os.rename(p,target) if not target.exists() else __import__('shutil').rmtree(p)`;
-      await this.executeFixedCommand(
-        `python3 -c '${setup.replaceAll("'", "'\\''")}'`,
-        { timeout: 10 },
-      );
+      });
     }
     this.directory = directory;
   }
-  protected async remote(action: string, extra: Record<string, unknown> = {}) {
+  protected async remote(
+    action: "editor" | "editor_check" | "inspect" | "apply",
+    extra: Record<string, unknown> = {},
+  ) {
     await this.ensureRuntime();
     this.assertActive();
     const claimId =
@@ -153,11 +195,13 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
       "~/",
       "",
     )}';fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600);os.write(fd,base64.b64decode('${encoded}'));os.close(fd)`;
-    const result = await this.executeFixedCommand(
-      `python3 -c '${write.replaceAll("'", "'\\''")}' && python3 ${
-        this.directory
-      }/internal-proxy-runtime.py --request-file ${file}`,
-      { timeout: action === "editor" ? 75 : 25 },
+    const result = await this.measure(action, () =>
+      this.executeFixedCommand(
+        `python3 -c '${write.replaceAll("'", "'\\''")}' && python3 ${
+          this.directory
+        }/internal-proxy-runtime.py --request-file ${file}`,
+        { timeout: action === "editor" ? 75 : 25 },
+      ),
     );
     const receipt: unknown = JSON.parse(String(result.result));
     if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) {
@@ -166,13 +210,23 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
     return receipt as Record<string, unknown>;
   }
   override async startCodeServer(): Promise<void> {
+    this.editorReady = false;
+    this.allowStart = false;
     const receipt = await this.remote("editor");
     if (receipt.state !== "editor_ready") {
       throw new Error("editor_not_ready");
     }
     this.allowStart = true;
+    this.editorReady = true;
   }
   override async waitForCodeServer(): Promise<void> {
+    this.assertActive();
+    // The same request already verified the installation, process, port and
+    // authenticated HTTP response through start_existing. Consume that receipt.
+    if (this.editorReady) {
+      this.editorReady = false;
+      return;
+    }
     if ((await this.remote("editor_check")).state !== "editor_ready") {
       throw new Error("editor_not_ready");
     }
@@ -185,9 +239,11 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
     });
     if (receipt.state === "claim") {
       this.assertActive();
-      const preview = await this.request("POST", "/sandbox/preview", {
-        port: 8092,
-      });
+      const preview = await this.measure("preview_signing", () =>
+        this.request("POST", "/sandbox/preview", {
+          port: 8092,
+        }),
+      );
       const parsed = new URL(String(preview?.url));
       const expiresAtMs = Math.min(
         Date.parse(String(preview?.expiresAt)),
@@ -230,6 +286,7 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
 export const createInternalProxyProvider = (
   env: Record<string, string | undefined>,
   fetchImpl?: typeof fetch,
+  timing?: (event: ProxyTimingEvent) => void,
 ) => {
   if (
     env.OPENLABS_EXPECTED_SANDBOX_CREATED_AT !== PINNED_SANDBOX ||
@@ -246,6 +303,7 @@ export const createInternalProxyProvider = (
       env.OPENLABS_TOKEN ?? "",
       readManagedProxyRun(env),
       fetchImpl,
+      timing,
     ),
     PINNED_SANDBOX,
     true,

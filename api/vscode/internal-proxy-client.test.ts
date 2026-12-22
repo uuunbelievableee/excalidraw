@@ -110,12 +110,7 @@ describe("managed internal proxy integration", () => {
     const session = await provider.open();
     expect(session.previewUrl).toBe(preview.url);
     expect(session).not.toHaveProperty("password");
-    expect(client.calls).toEqual([
-      "editor",
-      "editor_check",
-      "inspect",
-      "apply",
-    ]);
+    expect(client.calls).toEqual(["editor", "inspect", "apply"]);
     // A cold function gets a new provider, but the remote private lease still exists.
     client.calls = [];
     const cold = createOpenLabsSessionProvider(
@@ -133,6 +128,20 @@ describe("managed internal proxy integration", () => {
     expect(
       fetcher.mock.calls.filter(([u]) => String(u).endsWith("/preview")),
     ).toHaveLength(1);
+  });
+  it("consumes a verified editor receipt once and independently checks later calls", async () => {
+    const client = new FixtureClient(env.OPENLABS_TOKEN, run, fetchFixture());
+    await client.startCodeServer();
+    await client.waitForCodeServer();
+    expect(client.calls).toEqual(["editor"]);
+    await client.waitForCodeServer();
+    expect(client.calls).toEqual(["editor", "editor_check"]);
+    vi.useFakeTimers();
+    vi.setSystemTime(run.stopAtMs + 1);
+    await expect(client.waitForCodeServer()).rejects.toThrow(
+      "managed_run_expired",
+    );
+    expect(client.calls).toEqual(["editor", "editor_check"]);
   });
   it("refresh cannot start editor, sandbox or proxy when no live lease exists", async () => {
     const fetcher = fetchFixture();
@@ -197,13 +206,24 @@ it("uses official exec result envelope and returns the complete session (not onl
       });
     },
   );
-  const result = await getVscodeSessionProvider(env, fetcher).open();
+  const timing = vi.fn();
+  const result = await getVscodeSessionProvider(env, fetcher, timing).open();
   expect(result).toEqual({
     provider: "openlabs",
     previewUrl: preview.url,
     expiresAt: new Date(run.stopAtMs).toISOString(),
   });
-  expect(actions).toEqual(["editor", "editor_check", "inspect", "apply"]);
+  expect(actions).toEqual(["editor", "inspect", "apply"]);
+  expect(timing.mock.calls.map(([event]) => event.stage)).toEqual([
+    "sandbox_status",
+    "sandbox_status",
+    "runtime_probe",
+    "editor",
+    "inspect",
+    "preview_signing",
+    "apply",
+  ]);
+  expect(JSON.stringify(timing.mock.calls)).not.toContain(preview.url);
   expect(
     fetcher.mock.calls.every(
       ([, options]) =>

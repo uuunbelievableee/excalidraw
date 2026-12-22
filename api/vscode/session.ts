@@ -181,7 +181,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const result = await handleVscodeSessionRequest(
     req.method,
     req.body,
-    getVscodeSessionProvider(env),
+    getVscodeSessionProvider(env, undefined, (timing) => {
+      console.warn(
+        "VSCODE_SESSION_TIMING " +
+          JSON.stringify({
+            requestId: requestContext.requestId,
+            trigger: requestContext.trigger,
+            ...timing,
+          }),
+      );
+    }),
     (event) => logSessionDiagnostic("failure", event),
     requestContext,
   );
