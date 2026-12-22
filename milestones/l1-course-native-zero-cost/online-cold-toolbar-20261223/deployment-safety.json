@@ -1,0 +1,10 @@
+{
+  "deploymentProtection": "all_except_custom_domains",
+  "productionUnchanged": true,
+  "disabledPreviewReady": true,
+  "disabledPreviewCommit": "6a22d8d4",
+  "canonicalAliasAssigned": true,
+  "temporaryKeysAbsent": true,
+  "lifecycleFlagsPresent": true,
+  "encryptedFlagValuesIndependentlyReadable": false
+}

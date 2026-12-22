@@ -1,5 +1,9 @@
 # L1 恢复入口
 
+## 最新 Vs 工具栏冷启动真实复验（2026-12-23）
+
+用户确认空白画布并仅点击原生 Vs 一次，实际 open 200，cold API 13.338 秒（阶段合计 13.306 秒、8080 就绪 5.699 秒），双层密码登录成功，22 次 WS 101，真实浏览器终端 `echo EDITOR_READY` 回显成功。完整 30 秒仍未通过，人工点击与首次回显时刻不精确。看门狗 19:27:40.558649 UTC GET 确认 stopped，剩余 6152 秒；临时代理清理、启用部署撤销、临时变量清理、停用 Preview `dpl_5JxZ4pBtpbqjcftTDkGCdZN5SxGV` Ready，保护保持、Production 未变。详见[实际计时和证据](milestones/l1-course-native-zero-cost/online-cold-toolbar-20261223/README.md)。保留全部历史里程碑，不自动启动下一轮。
+
 ## 最新冷启动自动化复验（2026-12-23）
 
 真实 15 分钟实验已结束，普通 Chrome 系统密码粘贴本地模拟通过、80/80 定向测试通过。6a22d8d4 启用 Preview Ready；已存在元素的启动按钮一次点击未产生任何真实 open，仅见两次 stopped 状态 refresh 503，未启动沙箱，真实 30 秒计时无效。独立 GET 于 19:03:34.542885 UTC 确认 stopped，剩余 6325 秒，额度无变化。停用 Preview `dpl_2QYdUy9dZH8zLafrFkostAnDLN2x` Ready，临时启用版本撤销、临时变量清除、保护保持、Production 未变。见[证据与结论](milestones/l1-course-native-zero-cost/online-cold-automated-20261223/README.md)。如另行获准，使用独立空白画布、原始 Vs 工具栏发起单次 open，启动前监听实际请求。现有成功里程碑保留，不自动下一轮。

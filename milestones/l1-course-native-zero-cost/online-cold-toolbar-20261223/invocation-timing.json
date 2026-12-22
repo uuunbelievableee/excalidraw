@@ -1,0 +1,10 @@
+[
+  {
+    "requestId": "zt9g8-1797967485682-c2595a607e0f",
+    "httpStatus": 200,
+    "functionDurationMs": 13338,
+    "functionStartType": "cold",
+    "requestPath": "/api/vscode/session",
+    "errorCode": ""
+  }
+]

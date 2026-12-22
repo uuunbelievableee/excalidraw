@@ -1,0 +1,72 @@
+[
+  {
+    "event": "response",
+    "requestId": "9d29b535af734d348077cf03224262b9",
+    "action": "open",
+    "trigger": "user_open",
+    "httpStatus": 200,
+    "provider": "openlabs"
+  },
+  {
+    "requestId": "9d29b535af734d348077cf03224262b9",
+    "trigger": "user_open",
+    "stage": "apply",
+    "durationMs": 1234,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "9d29b535af734d348077cf03224262b9",
+    "trigger": "user_open",
+    "stage": "preview_signing",
+    "durationMs": 709,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "9d29b535af734d348077cf03224262b9",
+    "trigger": "user_open",
+    "stage": "inspect",
+    "durationMs": 1089,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "9d29b535af734d348077cf03224262b9",
+    "trigger": "user_open",
+    "stage": "editor",
+    "durationMs": 5699,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "9d29b535af734d348077cf03224262b9",
+    "trigger": "user_open",
+    "stage": "runtime_probe",
+    "durationMs": 1807,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "9d29b535af734d348077cf03224262b9",
+    "trigger": "user_open",
+    "stage": "sandbox_status",
+    "durationMs": 456,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "9d29b535af734d348077cf03224262b9",
+    "trigger": "user_open",
+    "stage": "sandbox_start",
+    "durationMs": 1624,
+    "outcome": "completed"
+  },
+  {
+    "requestId": "9d29b535af734d348077cf03224262b9",
+    "trigger": "user_open",
+    "stage": "sandbox_status",
+    "durationMs": 688,
+    "outcome": "completed"
+  },
+  {
+    "event": "request",
+    "requestId": "9d29b535af734d348077cf03224262b9",
+    "action": "open",
+    "trigger": "user_open"
+  }
+]
