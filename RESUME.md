@@ -1,5 +1,9 @@
 # L1 恢复入口
 
+## 最新冷启动自动化复验（2026-12-23）
+
+真实 15 分钟实验已结束，普通 Chrome 系统密码粘贴本地模拟通过、80/80 定向测试通过。6a22d8d4 启用 Preview Ready；已存在元素的启动按钮一次点击未产生任何真实 open，仅见两次 stopped 状态 refresh 503，未启动沙箱，真实 30 秒计时无效。独立 GET 于 19:03:34.542885 UTC 确认 stopped，剩余 6325 秒，额度无变化。停用 Preview `dpl_2QYdUy9dZH8zLafrFkostAnDLN2x` Ready，临时启用版本撤销、临时变量清除、保护保持、Production 未变。见[证据与结论](milestones/l1-course-native-zero-cost/online-cold-automated-20261223/README.md)。如另行获准，使用独立空白画布、原始 Vs 工具栏发起单次 open，启动前监听实际请求。现有成功里程碑保留，不自动下一轮。
+
 ## 最新线上新文件验收（2026-12-23）
 
 源码 `6a22d8d4` 实际线上单次 open 200、双重认证、工作台、18 次 WS 101；用户新建保存 `happy.py`、运行输出 `L1_ACCEPTANCE_OK`、刷新保留内容，浏览器截图确认文件及终端。此前 hello.py、Ctrl+C 已通过，累计核心功能验收记录完整。30 秒性能要求仍未完成，真实 API cold invocation 12.477s（阶段合计 12.453s），点击/首次终端回显未精确捕获。固定身份 GET 18:44:46.600105 UTC 确认为 stopped，剩余 6325 秒；已撤销启用部署、清理代理和临时配置，停用 Preview `dpl_562SiS5LkzcV9XChbChcsxWC5c5D` Ready，保护保持且 Production 未变。见[本轮真实验收报告](milestones/l1-course-native-zero-cost/online-new-file-20261223/README.md)。无需重复核心功能实验，不自动启动下一轮。

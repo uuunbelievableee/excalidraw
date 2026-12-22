@@ -1,0 +1,58 @@
+[
+  {
+    "event": "response",
+    "requestId": "8cb8a2ac316046358fe6e23b34f54662",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "httpStatus": 503,
+    "reason": "session_unavailable"
+  },
+  {
+    "event": "failure",
+    "requestId": "8cb8a2ac316046358fe6e23b34f54662",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "stage": "provider"
+  },
+  {
+    "requestId": "8cb8a2ac316046358fe6e23b34f54662",
+    "trigger": "component_mount",
+    "stage": "sandbox_status",
+    "durationMs": 579,
+    "outcome": "completed"
+  },
+  {
+    "event": "request",
+    "requestId": "8cb8a2ac316046358fe6e23b34f54662",
+    "action": "refresh",
+    "trigger": "component_mount"
+  },
+  {
+    "event": "response",
+    "requestId": "ca9a0002636d4b28a82710b0b8df76a9",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "httpStatus": 503,
+    "reason": "session_unavailable"
+  },
+  {
+    "event": "failure",
+    "requestId": "ca9a0002636d4b28a82710b0b8df76a9",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "stage": "provider"
+  },
+  {
+    "requestId": "ca9a0002636d4b28a82710b0b8df76a9",
+    "trigger": "component_mount",
+    "stage": "sandbox_status",
+    "durationMs": 600,
+    "outcome": "completed"
+  },
+  {
+    "event": "request",
+    "requestId": "ca9a0002636d4b28a82710b0b8df76a9",
+    "action": "refresh",
+    "trigger": "component_mount"
+  }
+]

@@ -1,0 +1,54 @@
+{
+  "phase": "finished",
+  "cloudStartedByThisRecipe": false,
+  "events": [
+    {
+      "phase": "preparing_keychain_credentials",
+      "at": "2026-12-22T18:59:53.055353+00:00"
+    },
+    {
+      "phase": "watchdog_ready",
+      "at": "2026-12-22T18:59:55.022609+00:00"
+    },
+    {
+      "phase": "enabled_preview_building",
+      "at": "2026-12-22T19:00:06.155886+00:00"
+    },
+    {
+      "phase": "ready_for_single_open",
+      "at": "2026-12-22T19:01:45.547517+00:00"
+    },
+    {
+      "phase": "sandbox_cleanup_finished",
+      "at": "2026-12-22T19:03:35.482746+00:00"
+    },
+    {
+      "phase": "finished",
+      "at": "2026-12-22T19:05:26.841055+00:00"
+    }
+  ],
+  "productionBefore": "dpl_p1K6n8rcj59YGoU6uknbEc2EiitQ",
+  "initialSandbox": {
+    "createdAt": "2026-12-14T18:35:59.828644+00:00",
+    "state": "stopped",
+    "usedSeconds": 4475,
+    "limitSeconds": 10800,
+    "remainingSeconds": 6325
+  },
+  "stopAt": "2026-12-22T19:09:49.081126+00:00",
+  "watchdogPid": 40787,
+  "enabledDeploymentId": "dpl_A9vF7b2EwvcbW2Xw4KG256VR1rHT",
+  "enabledPreviewUrl": "https://excalidraw-ev51db3yi-unbelievable1.vercel.app",
+  "enabledPreviewRevoked": true,
+  "finalSandbox": {
+    "createdAt": "2026-12-14T18:35:59.828644+00:00",
+    "state": "stopped",
+    "usedSeconds": 4475,
+    "limitSeconds": 10800,
+    "remainingSeconds": 6325
+  },
+  "temporaryConfigurationRemoved": true,
+  "disabledDeploymentId": "dpl_2QYdUy9dZH8zLafrFkostAnDLN2x",
+  "disabledPreviewReady": true,
+  "productionUnchanged": true
+}
