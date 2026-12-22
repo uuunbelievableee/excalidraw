@@ -1,0 +1,15 @@
+[
+  {
+    "event": "response",
+    "action": "open",
+    "requestId": "69e691d04cb1411695f7025e71f5e101",
+    "trigger": "user_open",
+    "httpStatus": 200
+  },
+  {
+    "event": "request",
+    "action": "open",
+    "requestId": "69e691d04cb1411695f7025e71f5e101",
+    "trigger": "user_open"
+  }
+]

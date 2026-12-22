@@ -1,0 +1,31 @@
+{
+  "openClickedAt": "2026-12-22T17:15:17.947Z",
+  "buttonHitConfirmed": true,
+  "actualOpenCount": 1,
+  "openHttpStatus": 200,
+  "requestId": "69e691d04cb1411695f7025e71f5e101",
+  "gatewayFormObservedAt": "2026-12-22T17:16:47.193119+00:00",
+  "iframeCount": 1,
+  "codeServerLoginFormObservedAt": "2026-12-22T17:18:58.016217+00:00",
+  "gatewayLoginPassed": true,
+  "workbenchLoaded": true,
+  "codeServerLoginPassed": true,
+  "pythonOutput": "hello from rebuilt OpenLabs",
+  "pythonOutputSource": "observed browser screenshot after actual terminal command",
+  "pythonOutputObservedAtUpperBound": "2026-12-22T17:24:19.656935+00:00",
+  "helloPyBeforeRefreshSHA256": "66654907b0da3592ba43d19d4636d1d595055c2610d5ee21fb785a1c709bfa11",
+  "ctrlCAutomation": "running Python confirmed; automated Control+c did not yet show interrupt",
+  "ctrlC": {
+    "passed": true,
+    "source": "user observed KeyboardInterrupt",
+    "at": "2026-12-22T17:28:23.117646+00:00"
+  },
+  "ctrlCConfirmedByUser": true,
+  "ctrlCShellReturnObserved": true,
+  "helloPyAfterRefreshSHA256": "66654907b0da3592ba43d19d4636d1d595055c2610d5ee21fb785a1c709bfa11",
+  "refreshClickedAt": "2026-12-22T17:28:45.176Z",
+  "workbenchAfterRefreshObservedAt": "2026-12-22T17:29:07.092Z",
+  "elementCountAfterRefresh": 1,
+  "newFileCreation": "not confirmed; original hello.py execution and persistence verified",
+  "refreshFileHashVerified": true
+}

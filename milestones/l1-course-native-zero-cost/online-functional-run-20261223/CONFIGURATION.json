@@ -1,0 +1,30 @@
+{
+  "branch": "deliver/l1-course-native-zero-cost",
+  "testedSource": "1783da703ca9d096bd8aea4d4713108fabde4d33",
+  "localControllerBase": "305b673e",
+  "canonicalPreview": "https://excalidraw-git-deliver-l1-course-native-zero-cost-unbelievable1.vercel.app",
+  "disabledPreviewDeploymentId": "dpl_EePbtj2k9HGT8RtSGNx6ZzREav9P",
+  "disabledPreviewReady": true,
+  "enabledPreviewRevoked": true,
+  "deploymentProtection": "all_except_custom_domains",
+  "productionUnchanged": true,
+  "previewConfig": {
+    "VSCODE_SESSION_PROVIDER": "openlabs-internal-proxy",
+    "OPENLABS_SANDBOX_LIFECYCLE_ENABLED": false,
+    "OPENLABS_WATCHDOG_READY": false,
+    "OPENLABS_ALLOW_NEW_SANDBOX": false,
+    "OPENLABS_EXPECTED_SANDBOX_CREATED_AT": "2026-12-14T18:35:59.828644+00:00",
+    "OPENLABS_CODE_SERVER_AUTH_MODE": "password",
+    "OPENLABS_CODE_SERVER_AUTH_ENABLED": true,
+    "OPENLABS_SIGNED_PREVIEW_AUTH_ENABLED": false,
+    "VSCODE_SESSION_ORIGIN": "https://excalidraw-git-deliver-l1-course-native-zero-cost-unbelievable1.vercel.app"
+  },
+  "secrets": {
+    "VSCODE_SESSION_ACCESS_KEY": "existing protected server-side Secret, retained; value not read",
+    "OPENLABS_TOKEN": "absent",
+    "OPENLABS_RUN_ID": "absent",
+    "OPENLABS_RUN_STOP_AT": "absent",
+    "localCredentials": "existing scoped macOS Keychain; no values copied"
+  },
+  "verification": "Prior run controller confirmed flag restoration and Ready, independent metadata confirmed temporary keys absent and project protection; encrypted flag values not independently readable. Other settings carried forward from integrated deployment record. No new network operations in this milestone."
+}

@@ -1,5 +1,13 @@
 # L1 恢复入口
 
+## 最新线上核心功能里程碑（2026-12-23）
+
+真实 Vercel Preview 已通过双层登录、完整工作台、WebSocket 101 和终端双向交互、既有 hello.py 运行、Ctrl+C、刷新与文件持久化。**尚未通过两项：本轮新建保存独立文件、冷启动 30 秒要求。** 拖动和严格线上热启动未独立补测。
+
+[核心里程碑与配置](milestones/l1-course-native-zero-cost/online-functional-run-20261223/CORE-MILESTONE.md) · [已有冷启动分析](milestones/l1-course-native-zero-cost/online-functional-run-20261223/TIMING.md)。测试源码 1783da70，本地控制器基线 305b673e，停用 Preview `dpl_EePbtj2k9HGT8RtSGNx6ZzREav9P` Ready；启用部署已撤销，生命周期/看门狗许可恢复 false，临时 Token/run 配置已移除。最终固定身份 GET 2026-12-22T17:31:30.750708Z 为 stopped，剩余 7279 秒。此为历史确认，未在本阶段重新查询。
+
+本阶段只归档核心成功里程碑。保留全部历史标签和研究文件，不启动新实验、不部署、不修改架构。以下为历史记录。
+
 状态：真实线上已打通会话 open 200、8092 iframe 与网关表单；提交第一层登录后卡住，未完成工作台/Python 验收。2026-12-22T15:25:34Z 固定身份 GET 确认 stopped，停用 Preview 已 Ready，生命周期/看门狗许可 false、临时 Token 已移除。当前只进行用户授权的本机 Keychain 接入，不自动重启或部署。
 
 最新：[线上实际记录](milestones/l1-course-native-zero-cost/online-run-20261222/README.md)、[Keychain 使用说明](scripts/OPENLABS_KEYCHAIN.md)。仅课程 Preview 访问密钥已实际迁移；Lab Token 首次隐藏导入、code-server/本轮网关首次可信读取后方可缓存，不为填缓存启动沙箱。

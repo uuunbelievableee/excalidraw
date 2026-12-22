@@ -1,0 +1,18 @@
+{
+  "recordedAt": "2026-12-22T17:31:30.752047Z",
+  "sandboxCreatedAt": "2026-12-14T18:35:59.828644+00:00",
+  "budgetSeconds": 1800,
+  "reserveSeconds": 300,
+  "watchdogResult": "stop_confirmed",
+  "stopAttempted": true,
+  "observedStarted": true,
+  "finalGet": {
+    "observedAt": "2026-12-22T17:31:30.750708Z",
+    "identityMatchesPinned": true,
+    "state": "stopped",
+    "usedSeconds": 3521,
+    "limitSeconds": 10800,
+    "remainingSeconds": 7279
+  },
+  "finalGetError": null
+}

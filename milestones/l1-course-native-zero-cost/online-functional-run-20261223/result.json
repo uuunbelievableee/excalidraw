@@ -1,0 +1,271 @@
+{
+  "phase": "finished",
+  "cloudStartedByThisRecipe": false,
+  "events": [
+    {
+      "phase": "preparing_keychain_credentials",
+      "at": "2026-12-22T17:12:31.733559+00:00"
+    },
+    {
+      "phase": "watchdog_ready",
+      "at": "2026-12-22T17:12:33.769322+00:00"
+    },
+    {
+      "phase": "enabled_preview_building",
+      "at": "2026-12-22T17:12:45.842837+00:00"
+    },
+    {
+      "phase": "ready_for_single_open",
+      "at": "2026-12-22T17:14:35.031418+00:00"
+    },
+    {
+      "phase": "copy-gateway-password_complete",
+      "at": "2026-12-22T17:16:52.848462+00:00"
+    },
+    {
+      "phase": "copy-code-server-password_complete",
+      "at": "2026-12-22T17:19:03.857829+00:00"
+    },
+    {
+      "phase": "collect-evidence_complete",
+      "at": "2026-12-22T17:24:21.918362+00:00"
+    },
+    {
+      "phase": "sandbox_cleanup_finished",
+      "at": "2026-12-22T17:31:31.850569+00:00"
+    },
+    {
+      "phase": "finished",
+      "at": "2026-12-22T17:34:00.676576+00:00"
+    }
+  ],
+  "productionBefore": "dpl_p1K6n8rcj59YGoU6uknbEc2EiitQ",
+  "initialSandbox": {
+    "createdAt": "2026-12-14T18:35:59.828644+00:00",
+    "state": "stopped",
+    "usedSeconds": 2555,
+    "limitSeconds": 10800,
+    "remainingSeconds": 8245
+  },
+  "stopAt": "2026-12-22T17:37:27.818458+00:00",
+  "watchdogPid": 36177,
+  "enabledDeploymentId": "dpl_EckqLfJYnYCravJx269AJWwzbYCW",
+  "enabledPreviewUrl": "https://excalidraw-3umupnspz-unbelievable1.vercel.app",
+  "remoteEvidence": {
+    "gatewayEvents": [
+      {
+        "event": "login_origin",
+        "requestId": "7d617aec3f711a431382b1b32dc50914",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "367a785673ddef0c59876ab6e08ee06f",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "d1a77effd15aa05fb829edfc395c1791",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "d7e4f3a5615fd5eef4a4a125ef209959",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "ac0fe9030689ce456472522a49716b26",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "87896e1b50da92003d676f0845cf50dd",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      },
+      {
+        "event": "ws_upgrade",
+        "httpStatus": 101
+      }
+    ],
+    "proxyCleaned": true
+  },
+  "enabledPreviewRevoked": true,
+  "finalSandbox": {
+    "createdAt": "2026-12-14T18:35:59.828644+00:00",
+    "state": "stopped",
+    "usedSeconds": 3521,
+    "limitSeconds": 10800,
+    "remainingSeconds": 7279
+  },
+  "temporaryConfigurationRemoved": true,
+  "disabledDeploymentId": "dpl_EePbtj2k9HGT8RtSGNx6ZzREav9P",
+  "disabledPreviewReady": true,
+  "productionUnchanged": true
+}

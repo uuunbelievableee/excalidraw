@@ -1,0 +1,10 @@
+{
+  "deploymentProtection": "all_except_custom_domains",
+  "productionUnchanged": true,
+  "temporarySecretAndRunKeysAbsent": true,
+  "lifecycleAndWatchdogFlagsRestoredByController": true,
+  "flagValuesIndependentlyReadable": false,
+  "enabledPreviewRevoked": true,
+  "disabledPreviewReady": true,
+  "disabledDeploymentId": "dpl_EePbtj2k9HGT8RtSGNx6ZzREav9P"
+}
