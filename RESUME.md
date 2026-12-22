@@ -1,5 +1,9 @@
 # L1 恢复入口
 
+## 课程认证边界复核（2026-12-23）
+
+以原始 L1 Project Brief 第 1、3、6、7、9 节和课程补充邮件为交付标准；目标为白板可访问、一次应用授权后点击 Vs 即可使用编辑器。保留 Token 服务端隔离、应用门禁、固定身份与停机保障。课程签名预览直连模式有原文依据，但尚缺真实外层负向验证，不能直接取消原 8080 密码。推荐复用已验收的内部 8092 代理，为授权 open/refresh 增加短时一次性票据，并在服务器内正常完成原 code-server 密码登录，用户手动只完成应用授权。原双密码模式保留作为默认和回滚。见[认证层复核与最小实施方案](milestones/l1-course-native-zero-cost/COURSE-AUTH-REVIEW.md)。本轮仅决策与交接，无业务代码、部署或云端改动；授权交接的具体改造待明确确认后进行独立离线验证。
+
 ## 最新事件驱动冷启动验收（2026-12-23）
 
 本地 runner `--cold-start-only` 已实现正常 SSO 后精确 Keychain scope、同源表单自动填入、失败时原控制器复制/通知，以及一次 Vs 到终端回显计时。现有离线 HTTPS 模拟和取消请求回归通过。真实专用 Chrome 完成应用授权且从空白板实际点击；服务器 open 200、cold 10.904 秒（阶段合计 10.875 秒），浏览器该 POST 无 HTTP 状态且组件 request_failed，未进入真实登录或终端。30 秒目标未通过。19:46:52.742221 UTC 固定身份 GET stopped，剩余 6026 秒，临时代理及启用部署清理、停用 Preview `dpl_CtYySMkGidhZFTAuUYcupphN5fgZ` Ready、保护保持、Production 未变。见[自动化验收记录](milestones/l1-course-native-zero-cost/online-cold-runner-20261223/README.md)。不自动重复实验；保留已完成产品功能及全部里程碑。
