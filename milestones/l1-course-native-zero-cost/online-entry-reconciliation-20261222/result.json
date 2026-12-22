@@ -1,0 +1,49 @@
+{
+  "latestIdentityPinnedStop": {
+    "observedAt": "2026-12-22T14:25:00.922923Z",
+    "identityMatchesPinned": true,
+    "state": "stopped",
+    "usedSeconds": 492,
+    "limitSeconds": 10800,
+    "remainingSeconds": 10308
+  },
+  "watchdogResult": "stop_confirmed",
+  "watchdogBudgetSeconds": 1200,
+  "requestedBudgetSeconds": 1800,
+  "entryMismatch": true,
+  "ourTokenWasReceived": false,
+  "ourRunNoCloudStart": true,
+  "labTokenConfigured": false,
+  "runDeadlineConfigured": false,
+  "previewProtection": {
+    "deploymentType": "all_except_custom_domains"
+  },
+  "productionDeployment": "dpl_p1K6n8rcj59YGoU6uknbEc2EiitQ",
+  "latestBranchDeployments": [
+    {
+      "uid": "dpl_5NBVVoBNuebqzHSggpgovci1HZ16",
+      "url": "excalidraw-3aht0foi6-unbelievable1.vercel.app",
+      "readyState": "READY"
+    },
+    {
+      "uid": "dpl_E9QNGUU2qXtPex1wWP5THpdsvCg1",
+      "url": "excalidraw-3d84iy0b3-unbelievable1.vercel.app",
+      "readyState": "READY"
+    },
+    {
+      "uid": "dpl_EhnaDiKysMMjg2eSyegXxg8ixmch",
+      "url": "excalidraw-ay4l2tbmn-unbelievable1.vercel.app",
+      "readyState": "ERROR"
+    },
+    {
+      "uid": "dpl_6hjry2qZRPruPgBVMpj2brjD7YjG",
+      "url": "excalidraw-ppxzm6yur-unbelievable1.vercel.app",
+      "readyState": "READY"
+    },
+    {
+      "uid": "dpl_rSJTznNqW7QeGwyPsKVwmFSRq5H8",
+      "url": "excalidraw-pj06nfmpv-unbelievable1.vercel.app",
+      "readyState": "READY"
+    }
+  ]
+}

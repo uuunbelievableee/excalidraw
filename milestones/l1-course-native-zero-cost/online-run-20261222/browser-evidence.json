@@ -1,0 +1,45 @@
+{
+  "authorization": {
+    "authorized": true,
+    "at": "2026-12-22T15:08:07.506629+00:00"
+  },
+  "openTriggeredByAgent": true,
+  "openClickIssuedAt": "2026-12-22T15:08:43.913Z",
+  "iframeCountAfterClick": 0,
+  "componentFailures": [
+    {
+      "at": "2026-12-22T15:07:34.009Z",
+      "requestId": "a2e7373cce8e4d5ab958593f6513f67c",
+      "reason": "http_failure",
+      "httpStatus": 503
+    },
+    {
+      "at": "2026-12-22T15:08:09.220Z",
+      "requestId": "93394a5dbb9b4b07b08f27cb0aa4642f",
+      "reason": "http_failure",
+      "httpStatus": 503
+    }
+  ],
+  "keyboardConfirmIssuedAt": "2026-12-22T15:11:52.337Z",
+  "sandboxStartedObservedAt": "2026-12-22T15:13:04.847556Z",
+  "sandboxUsedSecondsAtObservation": 559,
+  "initialUsedSeconds": 492,
+  "activationNotificationSuperseded": true,
+  "gatewayFormObservedAt": "2026-12-22T15:16:08.546Z",
+  "editorIframeCount": 1,
+  "gatewayLoginPageVisible": true,
+  "coldStart30Seconds": "not demonstrated; first observed gateway form >30s after keyboard confirmation, editor not yet usable",
+  "gatewayLogin": {
+    "passed": true,
+    "source": "user confirmation",
+    "confirmedAt": "2026-12-22T15:23:37.576186+00:00"
+  },
+  "firstProductBlocker": {
+    "phase": "after_gateway_login",
+    "userReport": "page stuck",
+    "at": "2026-12-22T15:25:19.421023+00:00",
+    "codeServerLoginConfirmed": false,
+    "workbenchConfirmed": false,
+    "browserReadTimedOut": true
+  }
+}

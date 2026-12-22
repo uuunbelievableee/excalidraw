@@ -1,0 +1,152 @@
+{
+  "phase": "finished",
+  "cloudStartedByThisRecipe": false,
+  "events": [
+    {
+      "phase": "waiting_for_hidden_token",
+      "at": "2026-12-22T15:01:27.323535+00:00"
+    },
+    {
+      "phase": "watchdog_ready",
+      "at": "2026-12-22T15:01:35.871007+00:00"
+    },
+    {
+      "phase": "enabled_preview_building",
+      "at": "2026-12-22T15:01:52.570403+00:00"
+    },
+    {
+      "phase": "ready_for_single_open",
+      "at": "2026-12-22T15:03:57.727338+00:00"
+    },
+    {
+      "phase": "copy-gateway-password_complete",
+      "at": "2026-12-22T15:16:37.829874+00:00"
+    },
+    {
+      "phase": "copy-code-server-password_complete",
+      "at": "2026-12-22T15:23:40.404593+00:00"
+    },
+    {
+      "phase": "sandbox_cleanup_finished",
+      "at": "2026-12-22T15:25:35.709614+00:00"
+    },
+    {
+      "phase": "finished",
+      "at": "2026-12-22T15:27:42.226920+00:00"
+    }
+  ],
+  "productionBefore": "dpl_p1K6n8rcj59YGoU6uknbEc2EiitQ",
+  "initialSandbox": {
+    "createdAt": "2026-12-14T18:35:59.828644+00:00",
+    "state": "stopped",
+    "usedSeconds": 492,
+    "limitSeconds": 10800,
+    "remainingSeconds": 10308
+  },
+  "runId": "005e9b0f4d640cf798457e99153759a3",
+  "stopAt": "2026-12-22T15:26:29.617922+00:00",
+  "watchdogPid": 31323,
+  "enabledDeploymentId": "dpl_9UAsT1y6Q9cP6rjyUqtjmqoHMktt",
+  "enabledPreviewUrl": "https://excalidraw-14xqh2yc0-unbelievable1.vercel.app",
+  "enabledPreviewRevoked": true,
+  "remoteEvidence": {
+    "gatewayEvents": [
+      {
+        "event": "login_origin",
+        "requestId": "7d617aec3f711a431382b1b32dc50914",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "367a785673ddef0c59876ab6e08ee06f",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      },
+      {
+        "event": "login_origin",
+        "requestId": "d1a77effd15aa05fb829edfc395c1791",
+        "origin": {
+          "present": true,
+          "opaque": true,
+          "canonical": false,
+          "scheme": "other",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        },
+        "forwardedOrigin": {
+          "present": false,
+          "opaque": false,
+          "canonical": false,
+          "scheme": "absent",
+          "effectivePort": null,
+          "matchesConfiguredPublic": false,
+          "matchesParent": false,
+          "matchesIframe": false,
+          "matchesKnownInternalHttp": false,
+          "loopbackHostname": false
+        }
+      }
+    ],
+    "proxyCleaned": true
+  },
+  "finalSandbox": {
+    "createdAt": "2026-12-14T18:35:59.828644+00:00",
+    "state": "stopped",
+    "usedSeconds": 1305,
+    "limitSeconds": 10800,
+    "remainingSeconds": 9495
+  },
+  "temporaryConfigurationRemoved": true,
+  "disabledDeploymentId": "dpl_6kgWAaLQ3sJ67pA648BLENH3PjUZ",
+  "disabledPreviewReady": true,
+  "productionUnchanged": true
+}

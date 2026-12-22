@@ -1,0 +1,65 @@
+[
+  {
+    "service": "session_api",
+    "event": "response",
+    "requestId": "747ecb6b8687453d81334f483358a724",
+    "action": "open",
+    "trigger": "user_open",
+    "httpStatus": 200
+  },
+  {
+    "service": "session_api",
+    "event": "request",
+    "requestId": "747ecb6b8687453d81334f483358a724",
+    "action": "open",
+    "trigger": "user_open"
+  },
+  {
+    "service": "session_api",
+    "event": "response",
+    "requestId": "87d1848b3ec9436985258feae9382c8a",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "httpStatus": 503,
+    "reason": "session_unavailable"
+  },
+  {
+    "service": "session_api",
+    "event": "failure",
+    "requestId": "87d1848b3ec9436985258feae9382c8a",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "stage": "provider"
+  },
+  {
+    "service": "session_api",
+    "event": "response",
+    "requestId": "93394a5dbb9b4b07b08f27cb0aa4642f",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "httpStatus": 503,
+    "reason": "session_unavailable"
+  },
+  {
+    "service": "session_api",
+    "event": "failure",
+    "requestId": "93394a5dbb9b4b07b08f27cb0aa4642f",
+    "action": "refresh",
+    "trigger": "component_mount",
+    "stage": "provider"
+  },
+  {
+    "service": "session_api",
+    "event": "request",
+    "requestId": "87d1848b3ec9436985258feae9382c8a",
+    "action": "refresh",
+    "trigger": "component_mount"
+  },
+  {
+    "service": "session_api",
+    "event": "request",
+    "requestId": "93394a5dbb9b4b07b08f27cb0aa4642f",
+    "action": "refresh",
+    "trigger": "component_mount"
+  }
+]

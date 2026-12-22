@@ -1,0 +1,5 @@
+{"requestId":"77b4f-1797953095218-b820ada15c16","httpStatus":200,"functionDurationMs":2657,"functionStartType":"cold","requestPath":"/api/vscode/session","errorCode":""}
+{"requestId":"wpc6z-1797952319255-c345545524d3","httpStatus":200,"functionDurationMs":45836,"functionStartType":"cold","requestPath":"/api/vscode/session","errorCode":""}
+{"requestId":"qd85c-1797952092987-4c96a86b0839","httpStatus":503,"functionDurationMs":520,"functionStartType":"hot","requestPath":"/api/vscode/session","errorCode":""}
+{"requestId":"gjnlj-1797952092892-399cf07e4973","httpStatus":503,"functionDurationMs":578,"functionStartType":"hot","requestPath":"/api/vscode/session","errorCode":""}
+{"requestId":"mzgwf-1797952070048-2e7836781869","httpStatus":200,"functionDurationMs":19,"functionStartType":"cold","requestPath":"/api/vscode/session","errorCode":""}
