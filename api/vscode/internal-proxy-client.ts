@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 
 import {
   OpenLabsSandboxClient,
+  OpenLabsHttpError,
   createOpenLabsSessionProvider,
   isSafePreviewUrl,
 } from "./openlabs-client.js";
@@ -24,6 +25,10 @@ export type ProxyTimingEvent = {
     | "preview_signing";
   durationMs: number;
   outcome: "completed" | "failed";
+  uploadStep?: "chunk" | "commit";
+  uploadOffset?: number;
+  reason?: "exec_failed" | "ack_invalid" | "command_size_guard";
+  httpStatus?: number;
 };
 
 export type EditorSessionIdentity = { binding: string; expiresAtMs: number };
@@ -151,31 +156,71 @@ export class InternalProxyClient extends OpenLabsSandboxClient {
     if (probe.result !== "ready") {
       if (!allowUpload) throw new Error("runtime_unavailable");
       await this.measure("runtime_upload", async () => {
-        await this.executeFixedCommand(`umask 077; mkdir -p ${staging}`, {
-          timeout: 5,
-        });
-        for (let i = 0; i < payload.length; i += 1024) {
+        // Match the existing, verified small-chunk Python transfer contract.
+        // Acknowledged offsets make a lost or duplicated append fail closed.
+        const upload = async (
+          program: string,
+          step: "chunk" | "commit",
+          offset: number,
+        ) => {
           this.assertActive();
-          // Base64 alphabet only; no secret/token or caller input is interpolated into shell syntax.
-          await this.executeFixedCommand(
-            `printf '%s' '${payload.slice(
-              i,
-              i + 1024,
-            )}' >> ${staging}/payload.b64`,
-            { timeout: 5 },
-          );
+          const command = `python3 -c '${program.replaceAll("'", "'\\''")}'`;
+          const started = performance.now();
+          let reason: ProxyTimingEvent["reason"] = "exec_failed";
+          try {
+            if (Buffer.byteLength(command) > 2048) {
+              reason = "command_size_guard";
+              throw new Error("runtime_transfer_command_too_large");
+            }
+            const result = await this.executeFixedCommand(command, {
+              timeout: 10,
+              background: false,
+            });
+            reason = "ack_invalid";
+            if (result.truncated || result.result !== `ack:${offset}`) {
+              throw new Error("runtime_transfer_ack_invalid");
+            }
+          } catch (error) {
+            this.timing?.({
+              stage: "runtime_upload",
+              durationMs: Math.round(performance.now() - started),
+              outcome: "failed",
+              uploadStep: step,
+              uploadOffset: offset,
+              reason,
+              ...(error instanceof OpenLabsHttpError
+                ? { httpStatus: error.status }
+                : {}),
+            });
+            throw error;
+          }
+        };
+        for (let offset = 0; offset < payload.length; offset += 1024) {
+          const chunk = payload.slice(offset, offset + 1024);
+          const location = staging.replace("~/", "");
+          const writer = `from pathlib import Path;import os;p=Path.home()/'${location}';${
+            offset === 0
+              ? "os.umask(0o077);p.mkdir(mode=0o700,parents=True);"
+              : "assert p.is_dir() and not p.is_symlink();"
+          }f=p/'payload.b64';${
+            offset === 0
+              ? "h=f.open('xb');"
+              : `assert f.is_file() and not f.is_symlink() and f.stat().st_size==${offset};h=f.open('ab');`
+          }h.write(b'${chunk}');h.close();print('ack:${
+            offset + chunk.length
+          }',end='')`;
+          await upload(writer, "chunk", offset + chunk.length);
         }
-        const setup = `import base64,gzip,hashlib,json,os;from pathlib import Path;p=Path('${staging.replace(
+        const setup = `import base64,gzip,hashlib,json,os,shutil;from pathlib import Path;p=Path.home()/'${staging.replace(
           "~/",
           "",
-        )}');p=Path.home()/p;b=base64.b64decode((p/'payload.b64').read_bytes());assert hashlib.sha256(b).hexdigest()=='${hash}';files=json.loads(gzip.decompress(b));[(p/n).write_bytes(base64.b64decode(v)) for n,v in files.items()];[(p/n).chmod(0o600) for n in files];(p/'.verified').write_text('${hash}');target=Path.home()/'${directory.replace(
+        )}';b=base64.b64decode((p/'payload.b64').read_bytes(),validate=True);assert hashlib.sha256(b).hexdigest()=='${hash}';files=json.loads(gzip.decompress(b));[(p/n).write_bytes(base64.b64decode(v)) for n,v in files.items()];[(p/n).chmod(0o600) for n in files];(p/'payload.b64').unlink();(p/'.verified').write_text('${hash}');target=Path.home()/'${directory.replace(
           "~/",
           "",
-        )}';os.rename(p,target) if not target.exists() else __import__('shutil').rmtree(p)`;
-        await this.executeFixedCommand(
-          `python3 -c '${setup.replaceAll("'", "'\\''")}'`,
-          { timeout: 10 },
-        );
+        )}';os.rename(p,target) if not target.exists() else shutil.rmtree(p);assert (target/'.verified').read_text()=='${hash}';print('ack:${
+          payload.length
+        }',end='')`;
+        await upload(setup, "commit", payload.length);
       });
     }
     this.directory = directory;

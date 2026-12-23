@@ -1,5 +1,12 @@
 import { VscodeSessionFailure, type VscodeSession } from "./session-service.js";
 
+// Preserve only the HTTP status for server-side transfer diagnostics.
+export class OpenLabsHttpError extends Error {
+  constructor(public readonly status: number) {
+    super("openlabs_unavailable");
+  }
+}
+
 const OPENLABS_API_BASE = "https://openlabs.live/api/builder-sandbox/v1";
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -294,7 +301,7 @@ export class OpenLabsSandboxClient implements OpenLabsSessionClient {
         return { sandbox: { state: "starting" } };
       }
       if (!response.ok) {
-        throw new Error("openlabs_unavailable");
+        throw new OpenLabsHttpError(response.status);
       }
 
       const contentLength = Number(response.headers.get("content-length"));
@@ -312,7 +319,8 @@ export class OpenLabsSandboxClient implements OpenLabsSessionClient {
       }
 
       return value;
-    } catch {
+    } catch (error) {
+      if (error instanceof OpenLabsHttpError) throw error;
       // Do not forward provider response bodies, URLs, or exception messages.
       throw new Error("openlabs_unavailable");
     }

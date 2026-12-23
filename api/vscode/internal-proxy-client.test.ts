@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -232,3 +236,99 @@ it("uses official exec result envelope and returns the complete session (not onl
     ),
   ).toBe(true);
 });
+
+it("transfers the real runtime payload over bounded acknowledged exec commands and reuses the verified cache", async () => {
+  const home = mkdtempSync(join(tmpdir(), "l1-runtime-transfer-"));
+  const commands: string[] = [];
+  try {
+    const fetcher = vi.fn(
+      async (_url: string | URL | Request, options?: RequestInit) => {
+        const { command, timeout, background } = JSON.parse(
+          String(options?.body),
+        );
+        if (command.includes("--request-file"))
+          return Response.json({
+            exitCode: 0,
+            result: JSON.stringify({ state: "editor_ready" }),
+          });
+        commands.push(command);
+        if (!command.startsWith("test -f")) {
+          expect(Buffer.byteLength(command)).toBeLessThanOrEqual(2048);
+          expect(timeout).toBe(10);
+          expect(background).toBe(false);
+        }
+        const output = execFileSync("/bin/sh", ["-c", command], {
+          env: { ...process.env, HOME: home },
+          encoding: "utf8",
+        });
+        return Response.json({ exitCode: 0, result: output });
+      },
+    );
+    const client = new InternalProxyClient(env.OPENLABS_TOKEN, run, fetcher);
+    await client.startCodeServer();
+    const root = join(home, ".local/state/ai-builder-internal-proxy");
+    const entries = readdirSync(root);
+    expect(entries).toHaveLength(1);
+    const directory = join(root, entries[0]);
+    expect(readFileSync(join(directory, ".verified"), "utf8")).toBe(
+      entries[0].slice("runtime-".length),
+    );
+    expect(readFileSync(join(directory, "internal-proxy-service.mjs"))).toEqual(
+      readFileSync("scripts/openlabs-internal-proxy/service.mjs"),
+    );
+    expect(readFileSync(join(directory, "internal-proxy-runtime.py"))).toEqual(
+      readFileSync("scripts/openlabs-internal-proxy/runtime.py"),
+    );
+    expect(readdirSync(directory)).not.toContain("payload.b64");
+    const count = commands.length;
+    await new InternalProxyClient(
+      env.OPENLABS_TOKEN,
+      run,
+      fetcher,
+    ).startCodeServer();
+    expect(commands).toHaveLength(count + 1);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+it.each(["http", "missing_ack", "truncated"])(
+  "stops the upload on %s and records only safe diagnostics",
+  async (failure) => {
+    const timing = vi.fn();
+    const fetcher = vi.fn(
+      async (_url: string | URL | Request, options?: RequestInit) => {
+        const { command } = JSON.parse(String(options?.body));
+        if (command.startsWith("test -f"))
+          return Response.json({ exitCode: 0, result: "missing" });
+        if (failure === "http")
+          return Response.json({ error: "SECRET_SENTINEL" }, { status: 400 });
+        return Response.json({
+          exitCode: 0,
+          result: failure === "missing_ack" ? "" : "ack:1024",
+          truncated: failure === "truncated",
+        });
+      },
+    );
+    await expect(
+      new InternalProxyClient(
+        env.OPENLABS_TOKEN,
+        run,
+        fetcher,
+        timing,
+      ).startCodeServer(),
+    ).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(timing.mock.calls.map(([event]) => event)).toContainEqual(
+      expect.objectContaining({
+        stage: "runtime_upload",
+        uploadStep: "chunk",
+        uploadOffset: 1024,
+        outcome: "failed",
+        reason: failure === "http" ? "exec_failed" : "ack_invalid",
+        ...(failure === "http" ? { httpStatus: 400 } : {}),
+      }),
+    );
+    expect(JSON.stringify(timing.mock.calls)).not.toContain("SECRET_SENTINEL");
+  },
+);

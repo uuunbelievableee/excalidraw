@@ -1,5 +1,9 @@
 # L1 恢复入口
 
+## V2 Runtime 上传离线修复
+
+仅 V2 分支复用确认式小块上传，补齐 HTTP 状态、阶段和偏移脱敏诊断。实际资产本地解包、缓存复用及失败路径验证，69/69 定向测试、API 类型检查通过。历史真实错误的精确原因仍未知；不自动启动沙箱。详见[定向修复记录](milestones/l1-course-native-zero-cost/runtime-upload-repair-20261223/README.md)。
+
 ## 单次授权真实验收（2026-12-23 北京时间）
 
 `6761b71b` 受保护 Preview 单次 open 已真实发出；浏览器 ERR_ABORTED 与服务端 HTTP 503 关联一致，首个失败阶段 runtime_upload（8.185 秒，函数总耗时 12.411 秒）。票据、工作台及 Python 本轮未到达。GET 确认 stopped、剩余 6016 秒，已撤销启用部署并恢复停用 Preview Ready，临时凭证及许可清理，Production 未变。见[验收报告](milestones/l1-course-native-zero-cost/one-auth-online-20261223/README.md)。不自动重试，保留离线成功检查点及历史线上功能成果。
