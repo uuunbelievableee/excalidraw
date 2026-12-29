@@ -90,7 +90,7 @@ def start_private(command, token, **kwargs):
         return subprocess.Popen(command, cwd=ROOT, stdin=reader, **kwargs)
 
 
-def run(directory, token, seconds, *, save_to=None):
+def run(directory, token, seconds, *, save_to=None, resume_only=False):
     # Keep the intent marker independent of temporary credential cleanup,
     # even if the controlling terminal closes during shutdown.
     guard_dir = Path(tempfile.mkdtemp(prefix="l1-guard-")).resolve() / "state"
@@ -118,9 +118,10 @@ def run(directory, token, seconds, *, save_to=None):
             print("Project keychain entry saved and verified.", flush=True)
             if guard.poll() is not None or time.time() >= deadline - 30:
                 raise RuntimeError("Experiment window closed")
-        service = start_private([
-            "node", "scripts/l1/experiment.mjs", str(guard_dir), str(directory)
-        ], token)
+        command = ["node", "scripts/l1/experiment.mjs", str(guard_dir), str(directory)]
+        if resume_only:
+            command.append("--resume-only")
+        service = start_private(command, token)
         while guard.poll() is None:
             if service.poll() is not None:
                 raise RuntimeError("Local service exited")
@@ -149,6 +150,8 @@ def main():
     source.add_argument("--mac-keychain", action="store_true",
                         help="Use only this project's macOS login keychain entry")
     parser.add_argument("--seconds", type=int, default=780)
+    parser.add_argument("--resume-only", action="store_true",
+                        help="Refuse to request creation if the machine no longer exists")
     args = parser.parse_args()
     if not 60 <= args.seconds <= 780:
         parser.error("Choose 60 to 780 seconds, allowing time for shutdown")
@@ -169,7 +172,7 @@ def main():
                        stdout=subprocess.DEVNULL)
         credentials = next(directory.glob("l1-access-*"))
         print(f"Private experiment directory: {credentials}", flush=True)
-        run(credentials, token, args.seconds, save_to=new_entry)
+        run(credentials, token, args.seconds, save_to=new_entry, resume_only=args.resume_only)
 
 
 if __name__ == "__main__":

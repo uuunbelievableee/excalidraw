@@ -107,6 +107,25 @@ test("concurrent opens share the hot path and later opens renew the preview", as
   );
 });
 
+test("a resume-only experiment never requests startup for a missing machine", async () => {
+  for (const result of [null, { state: "deleted" }, "404"]) {
+    let calls = 0;
+    const open = createSandbox({
+      token: "fixture",
+      allowCreate: false,
+      fetchImpl: async (_, options) => {
+        calls++;
+        assert.equal(options.method, "GET");
+        return result === "404"
+          ? new Response(null, { status: 404 })
+          : Response.json({ sandbox: result });
+      },
+    });
+    await assert.rejects(open, { code: "unavailable" });
+    assert.equal(calls, 1);
+  }
+});
+
 test("missing and stopped machines start once, then poll through transitions", async () => {
   for (const initial of [
     404,

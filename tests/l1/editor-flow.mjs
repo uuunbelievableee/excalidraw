@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 // Never echo a Playwright error. It may include a signed preview or input value.
-export async function exerciseEditor(page, origin, code, { workspace } = {}) {
+export async function exerciseEditor(
+  page,
+  origin,
+  code,
+  { workspace, beginOpen, verifyRestored = false } = {},
+) {
   let stage = "setup";
   const fileName = workspace
     ? "hello.py"
@@ -21,6 +26,7 @@ export async function exerciseEditor(page, origin, code, { workspace } = {}) {
     await page.goto(origin, { waitUntil: "domcontentloaded" });
     await button.click({ trial: true });
     const click = performance.now();
+    beginOpen?.(click);
     await button.click();
     const input = page.getByTestId("vscode-access-code");
     await input.fill(code);
@@ -41,6 +47,16 @@ export async function exerciseEditor(page, origin, code, { workspace } = {}) {
       .first()
       .waitFor();
     await keyboard.insertText('print("hello")');
+    const pythonLine = editor
+      .locator(".view-line")
+      .filter({ hasText: 'print("hello")' })
+      .first();
+    await pythonLine.waitFor();
+    process.stdout.write(
+      `Editor input observed after ${elapsed(click)}ms from click, ${elapsed(
+        submit,
+      )}ms from authorization\n`,
+    );
     await keyboard.press("Meta+s");
     if (workspace) {
       const file = join(workspace, fileName);
@@ -69,7 +85,7 @@ export async function exerciseEditor(page, origin, code, { workspace } = {}) {
       await iframe.locator(".monaco-workbench").waitFor({ timeout: 30000 });
       process.stdout.write(`Workbench visible after ${elapsed(start)}ms\n`);
     }
-    async function terminal() {
+    async function terminal(from) {
       // Open a new shell even if a previous terminal has been restored.
       const terminals = iframe.locator(".xterm");
       const previousCount = await terminals.count();
@@ -82,14 +98,16 @@ export async function exerciseEditor(page, origin, code, { workspace } = {}) {
         .waitFor({ state: "attached" });
       // Remote shells can still be booting when xterm has keyboard focus.
       await output(/[$#%❯➜>]\s*$/);
-      process.stdout.write("Fresh shell prompt observed\n");
+      process.stdout.write(
+        `Fresh shell prompt observed after ${elapsed(from)}ms from click\n`,
+      );
     }
     // Read the terminal through VS Code's built-in Accessible View. This also
     // works with the default GPU renderer and without changing user settings.
     async function output(pattern) {
       const lines = iframe.locator(".accessible-view .view-line");
       for (let attempt = 0; attempt < 16; attempt++) {
-        await delay(350);
+        await delay(attempt === 0 ? 100 : 350);
         await keyboard.press("Alt+F2");
         await lines.first().waitFor({ timeout: 3000 });
         const visible = (await lines.allTextContents()).map((line) =>
@@ -124,7 +142,7 @@ export async function exerciseEditor(page, origin, code, { workspace } = {}) {
       await keyboard.press("Enter");
     }
     stage = "open terminal";
-    await terminal();
+    await terminal(click);
     stage = "execute Python";
     await command(`python3 ${fileName}`);
     await output(/^hello$/);
@@ -152,18 +170,42 @@ export async function exerciseEditor(page, origin, code, { workspace } = {}) {
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByTestId("vscode-open").waitFor();
     const start = performance.now();
+    beginOpen?.(start);
     await workbench(start, () => button.click());
     stage = "reopened file and terminal";
     await iframe.getByText(fileName, { exact: true }).first().dblclick();
-    await editor.waitFor();
+    await pythonLine.waitFor();
+    process.stdout.write(
+      `Reopened file content verified after ${elapsed(start)}ms\n`,
+    );
     await editor.click({ position: { x: 90, y: 90 } });
-    await terminal();
+    await terminal(start);
     await command(`python3 ${fileName}`);
     await output(/^hello$/);
 
     process.stdout.write(
       `PASS reload click to second Python output in ${elapsed(start)}ms\n`,
     );
+    if (verifyRestored) {
+      // Check the dedicated exercise directory for a prior test file without
+      // executing any existing code or reporting file names and contents.
+      stage = "previous session file";
+      const sample = files.first().getByText(/^l1-[a-f0-9]{12}\.py$/);
+      const previous = (await sample.allTextContents()).find(
+        (name) => name !== fileName && /^l1-[a-f0-9]{12}\.py$/.test(name),
+      );
+      assert.ok(previous);
+      await files.first().getByText(previous, { exact: true }).dblclick();
+      await iframe
+        .locator(".tab.active")
+        .getByText(previous, { exact: true })
+        .first()
+        .waitFor();
+      await pythonLine.waitFor();
+      process.stdout.write(
+        "PASS earlier exercise file and expected Python line present\n",
+      );
+    }
   } catch (error) {
     const location = error.stack?.match(/editor-flow\.mjs:(\d+):/);
     if (location) {

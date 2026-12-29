@@ -91,6 +91,7 @@ async function main() {
   let began;
   const start = createSandbox({
     token,
+    allowCreate: !process.argv.includes("--resume-only"),
     fetchImpl: guardedFetch(directory),
     observe(phase) {
       if (phase === "request") {

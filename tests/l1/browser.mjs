@@ -65,7 +65,7 @@ async function drag(page, x, y, dx, dy) {
   await page.mouse.up();
 }
 
-async function verify(page, origin, grant) {
+async function verify(page, origin, grant, focusOnly = false) {
   const button = page.getByTestId("toolbar-vscode");
   const input = page.getByTestId("vscode-access-code");
   const embed = page.locator(".vscode-embed");
@@ -73,15 +73,31 @@ async function verify(page, origin, grant) {
     .frameLocator('iframe[title="VS Code"]')
     .getByRole("textbox");
   const board = () => page.locator("canvas.interactive");
-  const open = async () => {
-    await button.click();
+  const typeInEditor = async () => {
+    // Wait for the cross-origin document to receive pointer input, then
+    // check keyboard ownership before typing any whiteboard shortcuts.
+    await field.hover();
+    await field.evaluate((node) => {
+      const view = node.ownerDocument.defaultView;
+      return new Promise((resolve) => {
+        view.requestAnimationFrame(() => view.requestAnimationFrame(resolve));
+      });
+    });
     await field.click();
     assert.ok(await field.evaluate((e) => e.ownerDocument.activeElement === e));
     await page.keyboard.type("local");
     assert.equal(await field.inputValue(), "local");
   };
+  const open = async () => {
+    await button.click();
+    await typeInEditor();
+  };
   const errors = [];
   let frames = 0;
+  let releaseFrame;
+  const waiting = new Promise((resolve) => {
+    releaseFrame = resolve;
+  });
   page.on("pageerror", (error) => errors.push(error.name));
   await page.route("**/*", async (route) => {
     const address = new URL(route.request().url());
@@ -90,6 +106,9 @@ async function verify(page, origin, grant) {
     }
     if (address.origin === previewOrigin) {
       frames++;
+      if (frames === 1) {
+        await waiting;
+      }
       return route.fulfill({
         contentType: "text/html",
         body: '<body style="display:grid;place-items:center"><input aria-label="Offline input"></body>',
@@ -108,12 +127,18 @@ async function verify(page, origin, grant) {
   stage = "successful login and input";
   await input.fill(grant.code);
   await input.press("Enter");
-  await field.click();
-  await page.keyboard.type("local");
-  assert.equal(await field.inputValue(), "local");
+  await page.getByText("Connecting to the cloud workspace…").waitFor();
+  const navigating = page.getByText("Loading the editor…");
+  await navigating.waitFor();
+  releaseFrame();
+  await navigating.waitFor({ state: "hidden" });
+  await typeInEditor();
   assert.equal(starts, 1);
   assert.equal(previews, 1);
   assert.equal(frames, 1);
+  if (focusOnly) {
+    return;
+  }
   const initial = await waitForScene(page);
   assert.equal(initial.link, "#vscode");
   assert.equal(initial.type, "embeddable");
@@ -257,13 +282,18 @@ async function main() {
     browser = await chromium.launch({
       channel: process.env.L1_BROWSER || "chrome",
     });
-    const page = await browser.newPage({
-      viewport: { width: 1440, height: 980 },
-      locale: "en-US",
-      serviceWorkers: "block",
-    });
-    page.setDefaultTimeout(9000);
-    await verify(page, server.origin, grant);
+    const runs = process.argv.includes("--repeat-focus") ? 6 : 1;
+    for (let run = 1; run <= runs; run++) {
+      starts = calls = previews = 0;
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 980 },
+        locale: "en-US",
+        serviceWorkers: "block",
+      });
+      page.setDefaultTimeout(9000);
+      await verify(page, server.origin, grant, run < runs);
+      await page.close();
+    }
   } finally {
     await browser?.close();
     server.close();

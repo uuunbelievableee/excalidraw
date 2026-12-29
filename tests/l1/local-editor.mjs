@@ -22,6 +22,7 @@ const preview = "https://offline.daytonaproxy01.net";
 async function launch(root, password, workspace) {
   await mkdir(join(root, "data/User"), { recursive: true });
   await mkdir(workspace);
+  await writeFile(join(workspace, "l1-0123456789ab.py"), 'print("hello")\n');
   await writeFile(join(root, "config.yaml"), "auth: password\ncert: false\n");
   await writeFile(
     join(root, "data/User/settings.json"),
@@ -110,7 +111,7 @@ async function exercise(page, origin, address, workspace, code) {
     }
     return route.abort();
   });
-  await exerciseEditor(page, origin, code, { workspace });
+  await exerciseEditor(page, origin, code, { workspace, verifyRestored: true });
 }
 
 async function main() {

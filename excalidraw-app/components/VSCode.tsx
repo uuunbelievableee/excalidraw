@@ -379,30 +379,41 @@ export const useVSCode = (
             </button>
           </div>
           {connection?.status === "ready" ? (
-            <iframe
-              ref={iframe}
-              title="VS Code"
-              src={connection.url}
-              onLoad={(event) => {
-                const state = api.getAppState();
-                if (
-                  state.activeEmbeddable?.element === element &&
-                  state.activeEmbeddable.state === "active" &&
-                  !state.openDialog
-                ) {
-                  event.currentTarget.focus({ preventScroll: true });
-                }
-              }}
-              referrerPolicy="no-referrer"
-              allow="clipboard-read; clipboard-write"
-              sandbox="allow-same-origin allow-scripts allow-forms allow-downloads"
-            />
+            <div className="vscode-embed__frame">
+              <iframe
+                ref={iframe}
+                title="VS Code"
+                src={connection.url}
+                onLoad={(event) => {
+                  // This only hides the navigation indicator. Cross-origin load
+                  // does not tell us whether the editor or its terminal is ready.
+                  event.currentTarget.dataset.loaded = "true";
+                  const state = api.getAppState();
+                  if (
+                    state.activeEmbeddable?.element === element &&
+                    state.activeEmbeddable.state === "active" &&
+                    !state.openDialog
+                  ) {
+                    event.currentTarget.focus({ preventScroll: true });
+                  }
+                }}
+                referrerPolicy="no-referrer"
+                allow="clipboard-read; clipboard-write"
+                sandbox="allow-same-origin allow-scripts allow-forms allow-downloads"
+              />
+              <div className="vscode-embed__status" role="status">
+                <Spinner size={24} />
+                {zh ? "正在加载编辑器…" : "Loading the editor…"}
+              </div>
+            </div>
           ) : (
             <div className="vscode-embed__status" role="status">
               {connection?.status === "loading" ? (
                 <>
                   <Spinner size={24} />
-                  {zh ? "正在启动 VS Code…" : "Starting VS Code…"}
+                  {zh
+                    ? "正在连接云端工作区…"
+                    : "Connecting to the cloud workspace…"}
                 </>
               ) : (
                 <>

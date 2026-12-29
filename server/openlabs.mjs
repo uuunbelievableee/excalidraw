@@ -164,6 +164,7 @@ export function createSandbox({
   timeoutMs = 50000,
   pollMs = 750,
   observe,
+  allowCreate = true,
 }) {
   let pending;
 
@@ -205,6 +206,9 @@ export function createSandbox({
           throw new SandboxError("quota");
         }
         const state = sandbox === null ? "deleted" : sandbox.state;
+        if (!allowCreate && state === "deleted") {
+          throw new SandboxError("unavailable");
+        }
         if (state === "started") {
           startRequested = false;
           observe?.("machine-ready");

@@ -3,9 +3,8 @@ import { lstat, readFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
-import { chromium } from "playwright";
-
 import { exerciseEditor } from "./editor-flow.mjs";
+import { withIsolatedChrome } from "./isolated-chrome.mjs";
 
 const origin = "http://127.0.0.1:43173";
 const isPreview = (url) =>
@@ -35,21 +34,24 @@ async function experimentCode() {
 
 async function main() {
   const code = await experimentCode();
-  const browser = await chromium.launch({ channel: "chrome" });
-  let socketReceivedData = false;
-  try {
+  await withIsolatedChrome(origin, async (browser) => {
     const page = await browser.newPage({
       viewport: { width: 1440, height: 980 },
       locale: "en-US",
       serviceWorkers: "block",
     });
-    await page.route("**/*", (route) => {
-      const url = new URL(route.request().url());
-      return url.origin === origin ||
-        (url.protocol === "https:" && isPreview(url))
-        ? route.continue()
-        : route.abort();
-    });
+    let start;
+    let socketReceivedData = false;
+    let scripts = 0;
+    let lastScript = 0;
+    const delta = () => Math.round(performance.now() - start);
+    const report = () => {
+      if (start !== undefined) {
+        process.stdout.write(
+          `Scripts ${scripts}, last response +${lastScript}ms, preview WebSocket data ${socketReceivedData}\n`,
+        );
+      }
+    };
     const errors = new Map();
     page.on("response", (response) => {
       if (!isPreview(new URL(response.url()))) {
@@ -57,6 +59,13 @@ async function main() {
       }
       const type = response.request().resourceType();
       const status = response.status();
+      if (type === "document" && start !== undefined) {
+        process.stdout.write(`Preview document HTTP ${status} +${delta()}ms\n`);
+      }
+      if (type === "script" && start !== undefined) {
+        scripts++;
+        lastScript = delta();
+      }
       if (type === "document" || status >= 400) {
         const key = `${type} HTTP ${status}`;
         errors.set(key, (errors.get(key) || 0) + 1);
@@ -71,17 +80,29 @@ async function main() {
       const url = new URL(socket.url());
       if (url.protocol === "wss:" && isPreview(url)) {
         socket.once("framereceived", () => {
-          socketReceivedData = true;
+          if (!socketReceivedData) {
+            socketReceivedData = true;
+            process.stdout.write(
+              `First preview WebSocket data +${delta()}ms\n`,
+            );
+          }
         });
       }
     });
-    await exerciseEditor(page, origin, code);
-  } finally {
-    await browser.close();
-    process.stdout.write(
-      `Preview WebSocket data received: ${socketReceivedData}\n`,
-    );
-  }
+    try {
+      await exerciseEditor(page, origin, code, {
+        verifyRestored: process.argv.includes("--verify-restored"),
+        beginOpen(click) {
+          report();
+          start = click;
+          scripts = lastScript = 0;
+          socketReceivedData = false;
+        },
+      });
+    } finally {
+      report();
+    }
+  });
 }
 
 main().catch((error) => {
