@@ -19,6 +19,38 @@ import { editorTimingNote, exerciseEditor } from "./editor-flow.mjs";
 let stage = "setup";
 const preview = "https://offline.daytonaproxy01.net";
 const useDefaultFolder = !process.argv.includes("--positional-folder");
+const linuxClient = process.argv.includes("--linux-client");
+
+// Keep both loopback origins in the same Chromium site. Override the platform
+// before the board or editor selects its keyboard shortcuts. The server and
+// its integrated shell still run on macOS.
+async function clientPage(browser) {
+  const version = browser.version().split(".")[0];
+  const userAgent = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/${version}.0.0.0 Safari/537.36`;
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 980 },
+    locale: "en-US",
+    serviceWorkers: "block",
+    ...(linuxClient ? { userAgent } : {}),
+  });
+  if (linuxClient) {
+    const session = await page.context().newCDPSession(page);
+    await session.send("Emulation.setUserAgentOverride", {
+      userAgent,
+      platform: "Linux x86_64",
+      acceptLanguage: "en-US",
+      userAgentMetadata: {
+        platform: "Linux",
+        platformVersion: "",
+        architecture: "x86",
+        bitness: "64",
+        model: "",
+        mobile: false,
+      },
+    });
+  }
+  return page;
+}
 
 async function launch(root, password, workspace) {
   await mkdir(join(root, "data/User"), { recursive: true });
@@ -168,6 +200,30 @@ async function exercise(
       verifyRestored: true,
     });
   } finally {
+    if (linuxClient) {
+      const verified = await page
+        .frameLocator('iframe[title="VS Code"]')
+        .locator(".monaco-workbench")
+        .evaluate(
+          (node) => {
+            const nav = node.ownerDocument.defaultView.navigator;
+            return (
+              nav.userAgent.includes("Linux x86_64") &&
+              nav.platform === "Linux x86_64" &&
+              nav.userAgentData?.platform === "Linux"
+            );
+          },
+          undefined,
+          { timeout: 2000 },
+        )
+        .catch(() => false);
+      process.stdout.write(
+        `Editor Linux client signals verified: ${verified}\n`,
+      );
+      if (result) {
+        assert.ok(verified);
+      }
+    }
     process.stdout.write(
       `Local editor document status sequence: ${documents.join(", ")}\n`,
     );
@@ -218,11 +274,7 @@ async function run(report, capture = false) {
     browser = await chromium.launch({
       channel: process.env.L1_BROWSER || "chrome",
     });
-    page = await browser.newPage({
-      viewport: { width: 1440, height: 980 },
-      locale: "en-US",
-      serviceWorkers: "block",
-    });
+    page = await clientPage(browser);
     const login = await page.request.post(`${address}/login`, {
       form: { password },
       headers: { origin: address },
@@ -273,9 +325,16 @@ async function main() {
   const { createEvidence } = await import("./evidence.mjs");
   const report = await createEvidence({
     title: "本机编辑器验收",
-    mode: "本机真实 code-server · 模拟 OpenLabs",
+    mode: linuxClient
+      ? "本机真实 code-server · 模拟 Linux 浏览器与 OpenLabs"
+      : "本机真实 code-server · 模拟 OpenLabs",
     issues: [
       "使用本机已启动的编辑器和模拟云端预览。未验证线上启动、停机恢复或真实链接过期。",
+      ...(linuxClient
+        ? [
+            "浏览器模拟 Linux 的用户代理、平台和客户端提示。编辑器服务端和终端实际运行在 macOS。",
+          ]
+        : []),
       "第二轮只采集截图。为稳定记录连接状态，模拟平台在第二步截图完成后才返回预览。该等待未计入启动性能。",
     ],
   });

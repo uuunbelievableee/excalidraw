@@ -189,14 +189,14 @@ def experiment(directory):
             summarize(result)
             save_report(result,dest/action)
             # Only typed, aggregated browser measurements, never raw headers.
-            metrics={k:result[k] for k in ("ok","stage","sample","network","durationMs","exportVerified")
+            metrics={k:result[k] for k in ("ok","stage","sample","partial","network","durationMs","exportVerified")
                      if k in result}
             require(not re.search(r"https?://|daytonaproxy|__Host-|[A-Za-z0-9_-]{48}",json.dumps(metrics),re.I),
                     "metrics privacy")
             private(dest/(action+".json"),metrics)
             if action=="timing":
+                timing=metrics
                 if result.get("ok"):
-                    timing=metrics
                     print("Input, prompt, Python (ms)",*[metrics["sample"].get(k)
                           for k in ("inputMs","startupMs","outputMs")],flush=True)
                 else:
@@ -205,6 +205,7 @@ def experiment(directory):
                             "timing failed without active machine")
             else:
                 require(result.get("ok"),"screenshot flow")
+                require(timing and timing.get("ok"),"timing incomplete")
     finally:
         for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP):
             signal.signal(sig,signal.SIG_IGN)

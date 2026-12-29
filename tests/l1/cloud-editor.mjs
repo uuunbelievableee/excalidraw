@@ -2,7 +2,7 @@
 // This module never receives Vercel administration or OpenLabs credentials.
 import assert from "node:assert/strict";
 
-import { editorTimingNote, exerciseEditor } from "./editor-flow.mjs";
+import { exerciseEditor } from "./editor-flow.mjs";
 import { createEvidence } from "./evidence.mjs";
 
 function previewHost(origin) {
@@ -159,8 +159,122 @@ const seconds = (value) =>
     ? `${(value / 1000).toFixed(3)} 秒`
     : "未测得";
 
+// A failed pass may stop after any observation. Never forward browser or
+// exception objects to the worker, even if a future observer adds fields.
+function counters(value, keys) {
+  return Object.fromEntries(
+    keys
+      .filter((key) => Number.isSafeInteger(value?.[key]) && value[key] >= 0)
+      .map((key) => [key, value[key]]),
+  );
+}
+
+function cleanSample(value, reopened = false) {
+  const result = counters(value, [
+    "submitMs",
+    "workbenchMs",
+    "treeMs",
+    "filenameMs",
+    "focusMs",
+    "keySentMs",
+    "firstKeyMs",
+    "inputMs",
+    "shortcutMs",
+    "terminalFocusMs",
+    "promptMs",
+    "startupMs",
+    "outputMs",
+    "readbackMs",
+  ]);
+  if (value?.asset) {
+    result.asset = counters(value.asset, [
+      "transferSize",
+      "encodedBodySize",
+      "decodedBodySize",
+      "startMs",
+      "firstByteMs",
+      "endMs",
+      "toMainMs",
+      "restoreMs",
+    ]);
+  }
+  if (!reopened && value?.reopened) {
+    result.reopened = cleanSample(value.reopened, true);
+  }
+  return result;
+}
+
+function cleanNetwork(value) {
+  return {
+    ...counters(value, ["requests", "documents", "sockets"]),
+    direct: value?.direct === true,
+    responses: Array.isArray(value?.responses)
+      ? value.responses.filter(
+          (n) => Number.isInteger(n) && n >= 100 && n <= 599,
+        )
+      : [],
+    opens: Array.isArray(value?.opens)
+      ? value.opens.slice(0, 2).map((entry) => ({
+          ...counters(entry, [
+            "requestMs",
+            "challengeMs",
+            "gatewayMs",
+            "documentMs",
+            "frameLoadMs",
+            "socketMs",
+          ]),
+          server: counters(entry?.server, [
+            "auth",
+            "machine",
+            "editor",
+            "preview",
+            "total",
+          ]),
+        }))
+      : [],
+  };
+}
+
+function confirmedStartup(sample) {
+  const observations = [
+    sample.firstKeyMs,
+    sample.inputMs,
+    sample.promptMs,
+    sample.startupMs,
+    sample.outputMs,
+  ];
+  return observations.every(
+    (n, i) => Number.isFinite(n) && n > 0 && (!i || n >= observations[i - 1]),
+  );
+}
+
+function progressNote(sample) {
+  if (Number.isFinite(sample.outputMs)) {
+    return "";
+  }
+  const progress = [
+    ["startupMs", "提示符已核实，尚未读回 Python 输出"],
+    ["terminalFocusMs", "终端已获焦，尚未核实新提示符"],
+    ["shortcutMs", "已尝试打开新终端，尚未核实焦点"],
+    ["inputMs", "已读回整行，尚未尝试打开新终端"],
+    [
+      "firstKeyMs",
+      Number.isFinite(sample.readbackMs)
+        ? "已读回重开后的实键，尚未核实新终端"
+        : "已读回首键，尚未核实整行",
+    ],
+    ["readbackMs", "已读回原文件，尚未核实重开后的实键"],
+    ["keySentMs", "已发送首键，尚未读回"],
+    ["workbenchMs", "工作台可见，尚未核实键盘输入"],
+    ["submitMs", "已提交授权，尚未核实工作台"],
+  ].find(([key]) => Number.isFinite(sample[key]));
+  return progress ? `${progress[1]}。` : "";
+}
+
 function download(asset) {
-  return asset?.transferSize > 0 && asset?.firstByteMs > 0
+  return asset?.transferSize > 0 &&
+    asset?.firstByteMs > 0 &&
+    asset.endMs >= asset.firstByteMs
     ? asset.endMs - asset.firstByteMs
     : undefined;
 }
@@ -187,8 +301,9 @@ function openingNote(entry, asset) {
   ].join("");
 }
 
-export function cloudTimingNote(sample, network) {
-  const [first, second] = network.opens;
+export function cloudTimingNote(value, observed) {
+  const sample = cleanSample(value);
+  const [first = {}, second] = cleanNetwork(observed).opens;
   const { reopened } = sample;
   const delta = (value, baseline) =>
     !Number.isFinite(value)
@@ -197,10 +312,26 @@ export function cloudTimingNote(sample, network) {
           Math.abs(value - baseline),
         )}`;
   return [
-    editorTimingNote(sample),
-    `首次授权检查返回 401 用时 ${seconds(
-      first.challengeMs,
-    )}，提交授权 ${seconds(sample.submitMs)}。`,
+    "独立无截图轮以点击 Vs 为起点，计时包含首次自动授权。",
+    confirmedStartup(sample)
+      ? "已核实整行、新终端提示符及 Python 回显。"
+      : `首次启动计时不完整，不判定 30 秒目标。${progressNote(sample)}`,
+    `首键 p 回读 ${seconds(sample.firstKeyMs)}，整行回读 ${seconds(
+      sample.inputMs,
+    )}，新终端就绪 ${seconds(sample.startupMs)}，Python 回显 ${seconds(
+      sample.outputMs,
+    )}。`,
+    `工作台可见 ${seconds(sample.workbenchMs)}，文件树可见 ${seconds(
+      sample.treeMs,
+    )}，提交文件名 ${seconds(sample.filenameMs)}，目标编辑器获焦 ${seconds(
+      sample.focusMs,
+    )}，发送首键 ${seconds(sample.keySentMs)}。`,
+    `新终端快捷键 ${seconds(sample.shortcutMs)}，终端获焦 ${seconds(
+      sample.terminalFocusMs,
+    )}，匹配提示符 ${seconds(sample.promptMs)}。`,
+    `首次授权检查（401）用时 ${seconds(first.challengeMs)}，提交授权 ${seconds(
+      sample.submitMs,
+    )}。`,
     openingNote(first, sample.asset),
     `对比上轮整行 43.464 秒，本轮${delta(
       sample.inputMs,
@@ -208,25 +339,47 @@ export function cloudTimingNote(sample, network) {
     )}。终端 49.854 秒，本轮${delta(
       sample.startupMs,
       49854,
-    )}。主脚本传输 15.004 秒，本轮${delta(
-      download(sample.asset),
-      15004,
-    )}。本轮额外核对首键。`,
-    reopened && second
+    )}。主脚本传输 15.004 秒，本轮${delta(download(sample.asset), 15004)}。`,
+    reopened || second
       ? [
-          "刷新重开从再次点击计时，复用会话。",
-          openingNote(second, reopened.asset),
-          `工作台 ${seconds(reopened.workbenchMs)}，原文件读回 ${seconds(
-            reopened.readbackMs,
-          )}，实键输入 ${seconds(reopened.firstKeyMs)}，新终端 ${seconds(
-            reopened.startupMs,
-          )}，Python 输出 ${seconds(
-            reopened.outputMs,
-          )}。读回后额外输入一键并恢复原行。`,
+          "刷新重开从再次点击计时。",
+          openingNote(second ?? {}, reopened?.asset),
+          `工作台 ${seconds(reopened?.workbenchMs)}，原文件读回 ${seconds(
+            reopened?.readbackMs,
+          )}，实键输入 ${seconds(reopened?.firstKeyMs)}，新终端 ${seconds(
+            reopened?.startupMs,
+          )}，Python 输出 ${seconds(reopened?.outputMs)}。终端获焦 ${seconds(
+            reopened?.terminalFocusMs,
+          )}，匹配提示符 ${seconds(reopened?.promptMs)}。`,
+          reopened?.outputMs
+            ? "读回后额外输入一键并恢复原行。"
+            : `刷新重开计时不完整。${progressNote(reopened ?? {})}`,
         ].join("")
       : "刷新重开尚未完整计时。",
     "脚本入口间隔含调度与其他模块，无法单独测定主脚本纯执行时间。",
   ].join("");
+}
+
+function setTiming(evidence, timing, suffix = "") {
+  if (!timing) {
+    return;
+  }
+  const sample = cleanSample(timing.sample ?? timing.partial);
+  const network = cleanNetwork(timing.network);
+  const first = network.opens[0];
+  const verified =
+    confirmedStartup(sample) &&
+    network.direct &&
+    network.responses[0] === 401 &&
+    network.responses[1] === 200 &&
+    Number.isFinite(first?.documentMs) &&
+    Number.isFinite(first?.socketMs);
+  evidence.setTiming(
+    verified ? sample.startupMs : null,
+    (timing.ok === false ? "独立计时轮中断，只列已核实的分段。" : "") +
+      cloudTimingNote(sample, network) +
+      suffix,
+  );
 }
 
 // Exercise Excalidraw's actual Save As command after the interaction test.
@@ -343,7 +496,7 @@ function watchGuard(page, check) {
   return timer;
 }
 
-function newReport(version, temporary, previousMs = 0) {
+function newReport(version, temporary, previousMs = 0, interrupted = false) {
   return createEvidence({
     title: "独立评审 · 云端工作台验收",
     mode: "受保护 Vercel Preview · 真实 OpenLabs",
@@ -351,15 +504,19 @@ function newReport(version, temporary, previousMs = 0) {
     temporary,
     previousMs,
     issues: [
-      "浏览器从受控入口访问站点。未进行实际关机试验。",
-      "计时轮用随机 Python 文件。截图轮用同一机器、全新浏览器和新建 hello.py，不能据截图轮推算停机恢复速度。",
+      "本轮检查受控评审入口，未进行实际关机试验。",
+      "计时轮使用随机 Python 文件。截图轮应使用同一机器、全新浏览器和新建 hello.py，不能据截图轮推算停机恢复速度。",
       "截图仅显示允许的测试内容。尚未验证自然过期和平台长时空闲判停。",
-      ...(previousMs
+      ...(previousMs && !interrupted
         ? ["两轮在独立进程执行，总耗时为两轮运行时间相加，未计入中间调度等待。"]
         : []),
     ],
   });
 }
+
+// Only errors constructed here can carry a private report path or counters
+// into the isolated worker. Never forward a Playwright exception.
+export class ReviewPassError extends Error {}
 
 // A remote runner may invoke two separate passes, with a new browser and
 // platform grant each time. Only forward the numeric timing result between
@@ -372,6 +529,7 @@ export async function runPass({
   check,
   workspaceName,
   launch = openBrowser,
+  exercise = exerciseEditor,
   timing,
   capture = false,
   evidence,
@@ -384,12 +542,7 @@ export async function runPass({
   const separate = !evidence;
   if (capture && separate) {
     evidence = await newReport(version, true, timing?.durationMs);
-    if (timing?.sample && timing?.network) {
-      evidence.setTiming(
-        timing.sample.startupMs,
-        cloudTimingNote(timing.sample, timing.network),
-      );
-    }
+    setTiming(evidence, timing);
   }
   let stage = capture ? "截图轮访问入口" : "计时轮访问入口";
   let browser;
@@ -415,7 +568,7 @@ export async function runPass({
     await check();
     const code = await accessCode(capture);
     stage = capture ? "截图轮交互" : "计时轮交互";
-    const sample = await exerciseEditor(page, origin, code, {
+    const sample = await exercise(page, origin, code, {
       cloudWorkspace: workspaceName,
       beginOpen: observed.beginOpen,
       network,
@@ -437,24 +590,22 @@ export async function runPass({
           Number.isFinite(row.socketMs) && Number.isFinite(row.documentMs),
       ),
     );
-    result.network = network;
+    result.network = cleanNetwork(network);
     if (!capture) {
-      result.sample = sample;
-      evidence?.setTiming(sample.startupMs, cloudTimingNote(sample, network));
+      result.sample = cleanSample(sample);
+      if (evidence) {
+        setTiming(evidence, result);
+      }
       process.stdout.write(`Review metrics ${JSON.stringify(result)}\n`);
     } else {
       stage = "白板存储与导出检查";
       await checkExport(page);
       result.exportVerified = true;
-      if (timing?.sample && timing?.network) {
-        evidence.setTiming(
-          timing.sample.startupMs,
-          `${cloudTimingNote(
-            timing.sample,
-            timing.network,
-          )}两个浏览器各返回 401、200、200，均经云端会话接口和预览连接。白板存储与另存为文件内容经检查，仅有嵌入标记，未见预览地址及可识别授权字段。另存为使用内存目标。`,
-        );
-      }
+      setTiming(
+        evidence,
+        timing,
+        "独立截图轮收到 401、200、200，已核实云端会话和预览连接。白板存储与另存为文件内容经检查，仅有嵌入标记，未见预览地址及可识别授权字段。另存为使用内存目标。",
+      );
     }
   } catch (error) {
     const step = /^Failed during [A-Za-z ]+$/.test(error?.message)
@@ -463,24 +614,46 @@ export async function runPass({
     const reason = page?.isClosed()
       ? "页面已关闭，请核对独立守卫状态。"
       : `${stage}${step ? `（${step}）` : ""}未通过。`;
-    problem = new Error(reason);
-    evidence ??= await newReport(version, true);
-    if (partial) {
-      evidence.setTiming(partial.startupMs, cloudTimingNote(partial, network));
+    problem = new ReviewPassError(reason);
+    problem.network = cleanNetwork(network);
+    problem.partial = cleanSample(partial);
+    try {
+      evidence ??= await newReport(
+        version,
+        true,
+        Math.round(performance.now() - started),
+        true,
+      );
+      if (!capture) {
+        setTiming(evidence, {
+          ok: false,
+          partial: problem.partial,
+          network: problem.network,
+        });
+      }
+      await evidence.fail(page, reason, capture ? undefined : "10");
+    } catch {
+      // Even an unavailable report destination must not erase measured data.
     }
-    await evidence.fail(page, reason, capture ? undefined : "10");
   } finally {
     clearInterval(timer);
     await browser?.close().catch(() => {});
     if (evidence && (problem || capture)) {
-      result.report = await evidence.finish();
+      try {
+        result.report = await evidence.finish();
+      } catch {
+        problem ??= new ReviewPassError("报告保存失败。");
+      }
     }
   }
+  result.durationMs = Math.round(performance.now() - started);
   if (problem) {
     problem.report = result.report;
+    problem.network ??= cleanNetwork(network);
+    problem.partial ??= cleanSample(partial);
+    problem.durationMs = result.durationMs;
     throw problem;
   }
-  result.durationMs = Math.round(performance.now() - started);
   return result;
 }
 

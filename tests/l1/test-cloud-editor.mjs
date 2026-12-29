@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { test } from "node:test";
 
-import { cloudTimingNote, runPass, serverTimes } from "./cloud-editor.mjs";
+import {
+  cloudTimingNote,
+  ReviewPassError,
+  runPass,
+  serverTimes,
+} from "./cloud-editor.mjs";
 
 test("the isolated browser worker rejects bad authentication, foreign targets and expired windows before launching Chrome", async (t) => {
   const original = process.env;
@@ -155,5 +161,224 @@ test("a closed guard cannot launch a browser or request a grant and saves only a
     assert.match(html, /未测量/);
   } finally {
     await rm(dir, { recursive: true });
+  }
+});
+
+test("an interrupted terminal keeps browser and server timings without claiming readiness", async () => {
+  for (const hasPrompt of [false, true]) {
+    const origin = "https://ai-builder-l1-redo-20261229-fixture.vercel.app";
+    const page = Object.assign(new EventEmitter(), {
+      setDefaultNavigationTimeout() {},
+      isClosed: () => false,
+      locator: () => ({ isVisible: async () => false }),
+    });
+    let problem;
+    const browser = { newPage: async () => page, close: async () => {} };
+    const exercise = async (
+      _,
+      site,
+      code,
+      { beginOpen, onSample, network },
+    ) => {
+      beginOpen(performance.now() - 600);
+      const url = () => `${site}/api/sandbox`;
+      for (const status of [401, 200]) {
+        page.emit("request", { url });
+        page.emit("response", {
+          url,
+          status: () => status,
+          headers: () => ({
+            "server-timing": "auth;dur=7, machine;dur=5700, other;desc=private",
+          }),
+        });
+      }
+      page.emit("response", {
+        url: () => "https://offline.daytonaproxy01.net/",
+        status: () => 200,
+        request: () => ({ resourceType: () => "document" }),
+      });
+      page.emit("websocket", {
+        url: () => "wss://offline.daytonaproxy01.net/",
+        once: (_, receive) => receive(),
+      });
+      network.opens[0].extra = code;
+      network.raw = code;
+      const sample = {
+        workbenchMs: 15380,
+        firstKeyMs: 19100,
+        inputMs: 19500,
+        shortcutMs: 21300,
+        terminalFocusMs: 22200,
+        asset: { transferSize: 120, firstByteMs: 700, endMs: 5000, raw: code },
+        unexpected: code,
+        outputMs: NaN,
+      };
+      onSample(sample);
+      if (hasPrompt) {
+        onSample({ ...sample, promptMs: 23100, startupMs: 23200 });
+      }
+      throw new Error("Failed during open terminal");
+    };
+    await assert.rejects(
+      runPass({
+        origin,
+        version: "abcdef0",
+        accessCode: async () => "private-field",
+        enter: async () => {},
+        check: async () => {},
+        launch: async () => browser,
+        workspaceName: "l1-review-012345abcdef",
+        exercise,
+      }),
+      (error) => {
+        problem = error;
+        return error instanceof ReviewPassError;
+      },
+    );
+    const dir = dirname(problem.report);
+    assert.equal(dirname(dir), tmpdir());
+    try {
+      assert.deepEqual(problem.network.responses, [401, 200]);
+      assert.equal(problem.network.opens[0].server.machine, 5700);
+      assert.equal(problem.partial.terminalFocusMs, 22200);
+      assert.equal(problem.partial.outputMs, undefined);
+      assert.ok(Number.isInteger(problem.durationMs));
+      const html = await readFile(problem.report, "utf8");
+      assert.match(html, /独立计时轮中断/);
+      assert.match(html, /机器就绪 5\.700 秒/);
+      assert.match(html, /首键 p 回读 19\.100 秒，整行回读 19\.500 秒/);
+      assert.match(html, /主脚本首字节至接收完成 4\.300 秒/);
+      assert.match(html, /终端获焦 22\.200 秒/);
+      assert.match(
+        html,
+        hasPrompt ? /尚未读回 Python 输出/ : /终端已获焦，尚未核实新提示符/,
+      );
+      assert.match(html, /Python 回显 未测得/);
+      assert.match(html, /<strong>未测量<\/strong>/);
+      assert.doesNotMatch(
+        JSON.stringify([problem.partial, problem.network, html]),
+        /private-field|daytonaproxy|NaN|undefined/,
+      );
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  }
+});
+
+test("the screenshot pass keeps a previous failed timing pass separate from its own results", async () => {
+  const timing = {
+    ok: false,
+    durationMs: 21300,
+    partial: {
+      inputMs: 19100,
+      firstKeyMs: 19000,
+      shortcutMs: 19900,
+      terminalFocusMs: 20000,
+      unexpected: "private-field",
+    },
+    network: { responses: [401, 200], opens: [{ server: { editor: 4500 } }] },
+  };
+  let problem;
+  await assert.rejects(
+    runPass({
+      origin: "https://ai-builder-l1-redo-20261229-fixture.vercel.app",
+      version: "abcdef0",
+      workspaceName: "l1-review-012345abcdef",
+      capture: true,
+      timing,
+      check: () => {
+        throw new Error("private-field");
+      },
+    }),
+    (error) => {
+      problem = error;
+      return error instanceof ReviewPassError;
+    },
+  );
+  const dir = dirname(problem.report);
+  assert.equal(dirname(dir), tmpdir());
+  try {
+    const html = await readFile(problem.report, "utf8");
+    assert.deepEqual(problem.partial, {});
+    assert.deepEqual(problem.network.responses, []);
+    assert.match(html, /截图轮访问入口未通过/);
+    assert.match(html, /独立计时轮中断/);
+    assert.match(html, /整行回读 19\.100 秒/);
+    assert.match(html, /编辑器就绪 4\.500 秒/);
+    assert.match(html, /终端已获焦，尚未核实新提示符/);
+    assert.match(html, /<strong>未测量<\/strong>/);
+    assert.doesNotMatch(html, /private-field|NaN|undefined|已核实云端会话/);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test("the worker only forwards counters from a controlled review failure", async (t) => {
+  const original = process.env;
+  t.after(() => {
+    process.env = original;
+  });
+  const host = "ai-builder-l1-redo-20261229-worker-unbelievable1.vercel.app";
+  process.env = { VERCEL_URL: host, VERCEL_ENV: "preview" };
+  const key = randomBytes(32).toString("hex");
+  const digest = createHash("sha256").update(key).digest("hex");
+  const source = await readFile(
+    new URL("../../scripts/l1/browser_worker.mjs", import.meta.url),
+    "utf8",
+  );
+  const toModule = (code) =>
+    `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+  // A synthetic ES module ensures the worker cannot import or start Chromium.
+  const stub = toModule(`
+    export class ReviewPassError extends Error {}
+    export async function runPass({capture}) {
+      const failure=capture?new Error("private-data"):new ReviewPassError("private-data");
+      failure.partial={inputMs:20000};
+      failure.network={responses:[401,200]};
+      failure.durationMs=26000;
+      throw failure;
+    }
+  `);
+  const { default: worker } = await import(
+    toModule(
+      source
+        .replace("REPLACE_WORKER_SHA256", digest)
+        .replace("../tests/l1/cloud-editor.mjs", stub),
+    )
+  );
+  for (const action of ["timing", "capture"]) {
+    const response = await worker.fetch(
+      new Request(`https://${host}/api/worker`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          action,
+          version: "abcdef0",
+          accessCode: "fixture",
+          mode: "share",
+          share: "unused-fixture",
+          workspaceName: "l1-review-012345abcdef",
+          origin:
+            "https://ai-builder-l1-redo-20261229-board-unbelievable1.vercel.app",
+          deadlineMs: Date.now() + 120000,
+        }),
+      }),
+    );
+    const body = await response.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.stage, action);
+    assert.ok(!JSON.stringify(body).includes(key));
+    assert.doesNotMatch(JSON.stringify(body), /private-data/);
+    if (action === "timing") {
+      assert.equal(body.partial.inputMs, 20000);
+      assert.deepEqual(body.network.responses, [401, 200]);
+      assert.equal(body.durationMs, 26000);
+    } else {
+      assert.equal(body.partial, undefined);
+      assert.equal(body.network, undefined);
+    }
   }
 });

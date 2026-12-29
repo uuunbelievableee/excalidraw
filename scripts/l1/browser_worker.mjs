@@ -328,6 +328,7 @@ async function handle(request) {
     return reply({ ok: false, stage: "locked" }, 401);
   }
   const out = { ok: false, stage: "input" };
+  let runner;
   try {
     const data = await readPayload(request);
     const {
@@ -355,9 +356,9 @@ async function handle(request) {
       };
       check();
       out.stage = "runner";
-      const { runPass } = await import("../tests/l1/cloud-editor.mjs");
+      runner = await import("../tests/l1/cloud-editor.mjs");
       out.stage = action;
-      const pass = await runPass({
+      const pass = await runner.runPass({
         origin,
         version,
         workspaceName,
@@ -392,8 +393,13 @@ async function handle(request) {
         ["connection", /ECONNRESET|ERR_CONNECTION_|socket hang up/i],
         ["certificate", /CERT_|certificate/i],
       ].find(([, re]) => re.test(msg))?.[0] || "check";
-    if (error?.report) {
-      out.files = await readEvidence(error.report).catch(() => undefined);
+    if (runner && error instanceof runner.ReviewPassError) {
+      out.network = error.network;
+      out.partial = error.partial;
+      out.durationMs = error.durationMs;
+      if (error.report) {
+        out.files = await readEvidence(error.report).catch(() => undefined);
+      }
     }
   }
   return reply(out);

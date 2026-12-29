@@ -100,6 +100,9 @@ export async function exerciseEditor(
     const iframe = page.frameLocator('iframe[title="VS Code"]');
     const files = iframe.locator(".explorer-folders-view .monaco-list");
     const keyboard = page.keyboard;
+    const linuxClient =
+      process.platform === "linux" || process.argv.includes("--linux-client");
+    const saveKey = linuxClient ? "Control+s" : "ControlOrMeta+s";
     stage = "enrollment";
     await page.goto(origin, { waitUntil: "domcontentloaded" });
     await button.click({ trial: true });
@@ -132,6 +135,14 @@ export async function exerciseEditor(
     }
     await input.fill(code);
     const submit = performance.now();
+    const sample = { submitMs: Math.round(submit - click) };
+    const record = (target, update) => {
+      Object.assign(target, update);
+      if (!evidence) {
+        onSample?.(sample);
+      }
+    };
+    record(sample, {});
     const workbenchMs = await workbench(click, async () => {
       if (!evidence) {
         return input.press("Enter");
@@ -156,8 +167,10 @@ export async function exerciseEditor(
         releaseStart?.();
       }
     });
+    record(sample, { workbenchMs });
     await files.first().waitFor();
     const treeMs = elapsed(click);
+    record(sample, { treeMs });
     if (evidence) {
       assert.deepEqual(network.responses, [401, 200]);
       assert.ok(network.documents > 0 && network.sockets > 0);
@@ -187,6 +200,7 @@ export async function exerciseEditor(
     const filename = iframe.locator(".explorer-folders-view input").first();
     await filename.fill(fileName);
     const filenameMs = elapsed(click);
+    record(sample, { filenameMs });
     await filename.press("Enter");
     stage = "first editor key";
     // Both filenames are strictly controlled test names. Check the editor
@@ -212,6 +226,7 @@ export async function exerciseEditor(
       .locator(".vscode-embed__frame .vscode-embed__status")
       .waitFor({ state: "hidden" });
     const keySentMs = elapsed(click);
+    record(sample, { focusMs, keySentMs });
     await keyboard.press("p");
     await editor
       .locator(".view-line")
@@ -219,6 +234,7 @@ export async function exerciseEditor(
       .first()
       .waitFor();
     const firstKeyMs = elapsed(click);
+    record(sample, { firstKeyMs });
     stage = "save Python file";
     await keyboard.insertText('rint("hello")');
     const verifyLine = (model) =>
@@ -229,13 +245,14 @@ export async function exerciseEditor(
         .waitFor();
     await verifyLine(editor);
     const inputMs = elapsed(click);
+    record(sample, { inputMs });
     process.stdout.write(
       `First editor key observed after ${firstKeyMs}ms from click\n` +
         `Editor input observed after ${inputMs}ms from click, ${elapsed(
           submit,
         )}ms from authorization\n`,
     );
-    await keyboard.press("ControlOrMeta+s");
+    await keyboard.press(saveKey);
     if (workspace) {
       const file = join(workspace, fileName);
       for (let n = 0; n < 50; n++) {
@@ -286,11 +303,12 @@ export async function exerciseEditor(
       );
       return visibleMs;
     }
-    async function terminal(from) {
+    async function terminal(from, target) {
       // Open a new shell even if a previous terminal has been restored.
       const terminals = iframe.locator(".xterm");
       const previousCount = await terminals.count();
       const shortcutMs = elapsed(from);
+      record(target, { shortcutMs });
       await keyboard.press("Control+Shift+Backquote");
       const term = terminals.nth(previousCount);
       currentTerminal = term;
@@ -300,24 +318,44 @@ export async function exerciseEditor(
         .locator(".xterm-helper-textarea:focus")
         .waitFor({ state: "attached" });
       const terminalFocusMs = elapsed(from);
+      record(target, { terminalFocusMs });
       // Remote shells can still be booting when xterm has keyboard focus.
       const { observed } = await output(/[$#%❯➜>]\s*$/);
       const promptMs = Math.round(observed - from);
       // Keep the previous cutoff after Escape restores the terminal.
       const startupMs = elapsed(from);
+      record(target, { promptMs, startupMs });
       process.stdout.write(
         `Fresh shell prompt observed after ${startupMs}ms from click\n`,
       );
       return { shortcutMs, terminalFocusMs, promptMs, startupMs };
     }
+    async function openBuffer() {
+      const lines = iframe.locator(".accessible-view .view-line");
+      if (linuxClient) {
+        // Avoid a platform shortcut which may be consumed by the terminal.
+        await keyboard.press("F1");
+        const box = iframe.locator(".quick-input-widget input:focus").first();
+        await box.waitFor({ timeout: 3500 });
+        await box.fill(">Open Accessible View");
+        await iframe
+          .locator(".quick-input-list .monaco-list-row.focused")
+          .filter({ hasText: "Open Accessible View" })
+          .first()
+          .waitFor({ timeout: 3500 });
+        await keyboard.press("Enter");
+      } else {
+        await keyboard.press("Alt+F2");
+      }
+      await lines.first().waitFor({ timeout: 4500 });
+      return lines;
+    }
     // Read the terminal through VS Code's built-in Accessible View. This also
     // works with the default GPU renderer and without changing user settings.
     async function output(pattern, precedingCommand) {
-      const lines = iframe.locator(".accessible-view .view-line");
       for (let attempt = 0; attempt < (workspace ? 16 : 42); attempt++) {
         await delay(attempt === 0 ? 100 : 350);
-        await keyboard.press("Alt+F2");
-        await lines.first().waitFor({ timeout: 3000 });
+        const lines = await openBuffer();
         const visible = (await lines.allTextContents()).map((line) =>
           line.replaceAll("\u00a0", " ").trim(),
         );
@@ -363,7 +401,7 @@ export async function exerciseEditor(
         return evidence.pass(id, page, actual);
       }
       const view = iframe.locator(".accessible-view .view-line").first();
-      await keyboard.press("Alt+F2");
+      await openBuffer();
       try {
         await view.waitFor();
         await evidence.pass(id, page, actual);
@@ -379,25 +417,17 @@ export async function exerciseEditor(
       }
     }
     let currentTerminal;
+    if (!evidence && onSample) {
+      record(sample, { asset: await reportAssets(iframe) });
+    }
     stage = "open terminal";
-    const shell = await terminal(click);
+    await terminal(click, sample);
     stage = "execute Python";
     await command(`python3 ${fileName}`);
     await output(/^hello$/, `python3 ${fileName}`);
     const outputMs = elapsed(click);
     const outputSinceAuthMs = elapsed(submit);
-    const sample = {
-      submitMs: Math.round(submit - click),
-      workbenchMs,
-      treeMs,
-      filenameMs,
-      focusMs,
-      keySentMs,
-      firstKeyMs,
-      inputMs,
-      ...shell,
-      outputMs,
-    };
+    record(sample, { outputMs });
     if (!evidence) {
       process.stdout.write(
         `Editor milestones from click ${JSON.stringify(sample)}\n`,
@@ -410,8 +440,7 @@ export async function exerciseEditor(
     process.stdout.write(
       `PASS saved file and Python output after ${outputMs}ms from click, ${outputSinceAuthMs}ms from authorization\n`,
     );
-    sample.asset = await reportAssets(iframe);
-    onSample?.(sample);
+    sample.asset ??= await reportAssets(iframe);
     stage = "start HTTP server";
     await command("python3 -m http.server 0 --bind 127.0.0.1");
     const { match: serving } = await output(/Serving HTTP on/);
@@ -467,6 +496,7 @@ export async function exerciseEditor(
     const reopened = {
       workbenchMs: await workbench(start, () => button.click()),
     };
+    record(sample, { reopened });
     if (evidence) {
       await files.first().waitFor();
       await checkRestored(page, expectedGeometry);
@@ -499,9 +529,12 @@ export async function exerciseEditor(
       reopened.firstKeyMs = elapsed(start);
       await keyboard.press("Backspace");
       await verifyLine(editor);
-      await keyboard.press("ControlOrMeta+s");
+      await keyboard.press(saveKey);
     }
-    Object.assign(reopened, await terminal(start));
+    if (!evidence && onSample) {
+      record(reopened, { asset: await reportAssets(iframe) });
+    }
+    await terminal(start, reopened);
     await command(`python3 ${fileName}`);
     await output(/^hello$/, `python3 ${fileName}`);
     reopened.outputMs = elapsed(start);
@@ -513,7 +546,7 @@ export async function exerciseEditor(
     process.stdout.write(
       `PASS reload click to second Python output in ${elapsed(start)}ms\n`,
     );
-    reopened.asset = await reportAssets(iframe);
+    reopened.asset ??= await reportAssets(iframe);
     sample.reopened = reopened;
     onSample?.(sample);
     if (verifyRestored) {
