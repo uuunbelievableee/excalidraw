@@ -70,6 +70,18 @@ class GuardTests(unittest.TestCase):
         self.client.stop.assert_not_called()
         self.client.status.assert_called_once()
 
+    def test_resume_only_requires_stopped_before_and_after(self):
+        self.client.status.return_value = ("absent", None)
+        with self.assertRaises(ValueError):
+            guard.supervise(self.client, self.directory, 780, lambda: False, resume_only=True)
+        self.pending.replace.assert_not_called()
+        self.client.stop.assert_not_called()
+        self.client.status.side_effect = [("absent", None), ("absent", None),
+                                          ("stopped", 110), ("stopped", 110)]
+        usage = guard.stop_and_verify(self.client, 0, 30, require_stopped=True)
+        self.assertEqual(usage, 110)
+        self.assertIn("Final GET state: stopped", self.out.getvalue())
+
     def test_expired_preflight_does_not_publish(self):
         def slow_status():
             self.advance(5)

@@ -258,10 +258,23 @@ async function main() {
       throw error;
     }
     process.stdout.write("Timing run without screenshots\n");
-    const { startupMs, network } = await run(code, { evidence, guard });
+    const { startupMs, inputMs, outputMs, network } = await run(code, {
+      evidence,
+      guard,
+    });
+    const seconds = (ms) => (ms / 1000).toFixed(3);
+    const difference = inputMs - 44235;
     evidence.setTiming(
       startupMs,
-      `独立无截图轮从点击至编辑器输入与终端提示符均已验证。含首次自动授权。整轮含刷新，共 ${network.requests} 次网关请求、${network.documents} 个成功的预览文档、${network.sockets} 个收到数据的 WebSocket。`,
+      `独立无截图轮，从点击起含自动授权。首次可见输入 ${seconds(
+        inputMs,
+      )} 秒，相比上轮 44.235 秒${difference <= 0 ? "缩短" : "增加"} ${seconds(
+        Math.abs(difference),
+      )} 秒。终端就绪 ${seconds(startupMs)} 秒，Python 回显 ${seconds(
+        outputMs,
+      )} 秒。含刷新共 ${network.requests} 次网关请求、${
+        network.documents
+      } 个成功的预览文档、${network.sockets} 个收到数据的 WebSocket。`,
     );
     process.stdout.write(
       "Evidence run on the same guarded machine, excluded from timing\n",

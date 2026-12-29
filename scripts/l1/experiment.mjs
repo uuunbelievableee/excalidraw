@@ -128,6 +128,7 @@ async function main() {
   for (const event of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.on(event, shutdown);
   }
+  writeFileSync(join(accessDir, "listening"), "", { flag: "wx", mode: 0o600 });
   process.stdout.write(`Local experiment: ${server.origin}\n`);
 }
 

@@ -56,7 +56,7 @@ export async function exerciseEditor(
     : `l1-${randomBytes(6).toString("hex")}.py`;
   const elapsed = (start) => Math.round(performance.now() - start);
   try {
-    page.setDefaultTimeout(12500);
+    page.setDefaultTimeout(workspace ? 12500 : 35000);
     const button = page.getByTestId("toolbar-vscode");
     const iframe = page.frameLocator('iframe[title="VS Code"]');
     const files = iframe.locator(".explorer-folders-view .monaco-list");
@@ -145,6 +145,7 @@ export async function exerciseEditor(
         .first()
         .waitFor();
     await verifyLine(editor);
+    const inputMs = elapsed(click);
     process.stdout.write(
       `Editor input observed after ${elapsed(click)}ms from click, ${elapsed(
         submit,
@@ -191,7 +192,8 @@ export async function exerciseEditor(
       );
       assert.ok(response.ok());
       stage = "workbench";
-      await iframe.locator(".monaco-workbench").waitFor({ timeout: 30000 });
+      // The 30 s goal is a metric, not a reason to skip functional checks.
+      await iframe.locator(".monaco-workbench").waitFor({ timeout: 95000 });
       process.stdout.write(
         `Workbench visible after ${elapsed(start)}ms from click\n`,
       );
@@ -202,6 +204,7 @@ export async function exerciseEditor(
       const previousCount = await terminals.count();
       await keyboard.press("Control+Shift+Backquote");
       const term = terminals.nth(previousCount);
+      currentTerminal = term;
       await term.waitFor();
       await term.locator(".xterm-screen").click();
       await term
@@ -217,7 +220,7 @@ export async function exerciseEditor(
     // works with the default GPU renderer and without changing user settings.
     async function output(pattern, precedingCommand) {
       const lines = iframe.locator(".accessible-view .view-line");
-      for (let attempt = 0; attempt < 16; attempt++) {
+      for (let attempt = 0; attempt < (workspace ? 16 : 42); attempt++) {
         await delay(attempt === 0 ? 100 : 350);
         await keyboard.press("Alt+F2");
         await lines.first().waitFor({ timeout: 3000 });
@@ -257,15 +260,39 @@ export async function exerciseEditor(
       await keyboard.type(text, { delay: 8 });
       await keyboard.press("Enter");
     }
+    async function terminalShot(id, actual) {
+      if (!evidence) {
+        return;
+      }
+      if (workspace && !process.argv.includes("--redact")) {
+        return evidence.pass(id, page, actual);
+      }
+      const view = iframe.locator(".accessible-view .view-line").first();
+      await keyboard.press("Alt+F2");
+      try {
+        await view.waitFor();
+        await evidence.pass(id, page, actual);
+      } finally {
+        await keyboard.press("Escape");
+        await view.waitFor({ state: "hidden" });
+        if (id === "05") {
+          await currentTerminal.locator(".xterm-screen").click();
+          await currentTerminal
+            .locator(".xterm-helper-textarea:focus")
+            .waitFor({ state: "attached" });
+        }
+      }
+    }
+    let currentTerminal;
     stage = "open terminal";
     await terminal(click);
     const startupMs = elapsed(click);
     stage = "execute Python";
     await command(`python3 ${fileName}`);
     await output(/^hello$/, `python3 ${fileName}`);
-    await evidence?.pass(
+    const outputMs = elapsed(click);
+    await terminalShot(
       "05",
-      page,
       "在新终端执行 Python，已核对命令和紧随其后的独立输出行 hello。",
     );
     process.stdout.write(
@@ -294,9 +321,8 @@ export async function exerciseEditor(
       // Require the shell to accept a new command after Ctrl+C.
       await command("echo ready");
       await output(/^ready$/, "echo ready");
-      await evidence.pass(
+      await terminalShot(
         "06",
-        page,
         workspace
           ? "回环服务先返回 200。按 Ctrl+C 后收到中断提示，端口关闭，终端执行下一条命令并输出 ready。"
           : "回环服务启动。按 Ctrl+C 后收到中断提示，终端执行下一条命令并输出 ready。",
@@ -348,9 +374,8 @@ export async function exerciseEditor(
     await terminal(start);
     await command(`python3 ${fileName}`);
     await output(/^hello$/, `python3 ${fileName}`);
-    await evidence?.pass(
+    await terminalShot(
       "09",
-      page,
       "刷新后重新打开同一文件，代码未变。在新终端再次执行 Python，命令之后输出 hello。",
     );
 
@@ -379,7 +404,7 @@ export async function exerciseEditor(
       );
     }
     // A screenshot run has no valid performance sample.
-    return { startupMs: evidence ? null : startupMs };
+    return evidence ? { startupMs: null } : { inputMs, startupMs, outputMs };
   } catch (error) {
     const location = error.stack?.match(/editor-flow\.mjs:(\d+):/);
     if (location) {

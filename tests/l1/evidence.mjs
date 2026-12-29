@@ -37,6 +37,87 @@ async function buildRevision() {
   return hash;
 }
 
+// A live workspace can already contain arbitrary files and terminal history.
+// Hide the entire document, then reveal only structural panels, fixed UI text,
+// the controlled Python line and known output lines. No pixels from a terminal
+// canvas or an unknown file are allowed. Fall back to covering the whole frame.
+async function redactWorkbench(embedded) {
+  const desk = embedded.contentFrame().locator(".monaco-workbench").first();
+  const safe = await desk
+    .evaluate(
+      (node) => {
+        const doc = node.ownerDocument;
+        const style = doc.createElement("style");
+        style.id = "l1-capture-filter";
+        style.textContent = `
+      html body, html body * {visibility:hidden !important; background-image:none !important}
+      html body *::before, html body *::after {visibility:hidden !important}
+      html body [data-l1-safe] {visibility:visible !important}
+      html body :focus {visibility:visible !important;opacity:0 !important}
+    `;
+        doc.head.append(style);
+        const show = (el) => el.setAttribute("data-l1-safe", "");
+        for (const el of doc.querySelectorAll(
+          ".monaco-workbench, .part, .editor-group-container, .monaco-editor, .accessible-view, .tabs-container, .monaco-list-rows",
+        )) {
+          if (
+            ![...el.childNodes].some(
+              (child) => child.nodeType === 3 && child.textContent.trim(),
+            )
+          ) {
+            show(el);
+          }
+        }
+        const labels =
+          /^(Explorer|EXPLORER|Open Editors|Outline|Timeline|Terminal|TERMINAL|Problems|Output|Debug Console|Ports|Python|bash|hello|ready|Keyboard interrupt received, exiting\.|print\("hello"\)|hello\.py|l1-[a-f0-9]{12}\.py)$/;
+        for (const el of doc.querySelectorAll(
+          ".view-line, .label-name, .title-label, .action-label, .title h2, .tab-label a",
+        )) {
+          if (!labels.test(el.textContent.replaceAll("\u00a0", " ").trim())) {
+            continue;
+          }
+          const children = [...el.querySelectorAll("*")];
+          if (children.every((child) => child.tagName === "SPAN")) {
+            show(el);
+            children.forEach(show);
+          }
+        }
+        return (
+          doc.defaultView.getComputedStyle(doc.body).visibility === "hidden" &&
+          [
+            ...doc.querySelectorAll(
+              "canvas, img, iframe, input, textarea, video, svg",
+            ),
+          ].every(
+            (el) =>
+              doc.defaultView.getComputedStyle(el).visibility !== "visible" ||
+              doc.defaultView.getComputedStyle(el).opacity === "0",
+          )
+        );
+      },
+      undefined,
+      { timeout: 3500 },
+    )
+    .catch(() => false);
+  return {
+    safe,
+    restore: () =>
+      desk
+        .evaluate(
+          (node) => {
+            const doc = node.ownerDocument;
+            doc
+              .querySelectorAll("[data-l1-safe]")
+              .forEach((el) => el.removeAttribute("data-l1-safe"));
+            doc.getElementById("l1-capture-filter")?.remove();
+          },
+          undefined,
+          { timeout: 3500 },
+        )
+        .catch(() => {}),
+  };
+}
+
 // Only capture a fresh, controlled whiteboard. Never include browser chrome,
 // credential fields, platform overlays, or an unknown third-party document.
 async function snapshot(page, path, failure) {
@@ -53,6 +134,7 @@ async function snapshot(page, path, failure) {
     ),
   ];
   const embedded = page.locator('iframe[title="VS Code"]');
+  let filter;
   if (await embedded.count()) {
     const local = await embedded.first().evaluate((node) => {
       try {
@@ -66,8 +148,13 @@ async function snapshot(page, path, failure) {
         return false;
       }
     });
-    if (failure || !local) {
+    if (failure || (await embedded.count()) !== 1) {
       mask.push(embedded);
+    } else if (!local || process.argv.includes("--redact")) {
+      filter = await redactWorkbench(embedded);
+      if (!filter.safe) {
+        mask.push(embedded);
+      }
     } else {
       mask.push(
         page
@@ -78,13 +165,15 @@ async function snapshot(page, path, failure) {
       );
     }
   }
-  const bytes = await page.screenshot({
-    mask,
-    maskColor: "#29384c",
-    type: "png",
-    timeout: 8000,
-    caret: "hide",
-  });
+  const bytes = await page
+    .screenshot({
+      mask,
+      maskColor: "#29384c",
+      type: "png",
+      timeout: 8000,
+      caret: "hide",
+    })
+    .finally(() => filter?.restore());
   await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
   return true;
 }

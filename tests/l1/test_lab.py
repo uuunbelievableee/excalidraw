@@ -41,6 +41,23 @@ class LabTests(unittest.TestCase):
         self.popen.side_effect = child
         self.assertIs(lab.start_private(["guard"], "fixture"), self.guard)
 
+    def test_one_automated_run_always_closes_immediately(self):
+        state = self.directory / "state"
+        state.mkdir()
+        ready = state / "ready.json"
+        ready.write_text('{"deadlineMs": 9999999999999}')
+        (self.directory / "listening").touch()
+        self.guard.terminate.side_effect = ready.unlink
+        self.popen.side_effect = [self.guard, Mock(), self.service]
+        with patch.object(lab.subprocess, "run") as browser, patch.object(lab.sys, "stdout"):
+            lab.run(self.directory, "fixture", 780, resume_only=True, evidence=True)
+        browser.assert_called_once()
+        self.assertIn("--evidence", browser.call_args.args[0])
+        self.assertNotIn("fixture", str(browser.call_args))
+        self.guard.terminate.assert_called_once()
+        self.service.terminate.assert_called_once()
+        self.assertFalse(state.exists())
+
     def test_insecure_input_fallback_aborts_before_reading(self):
         def fallback(prompt):
             warnings.warn("No echo suppression", lab.getpass.GetPassWarning)

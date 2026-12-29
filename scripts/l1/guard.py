@@ -93,16 +93,17 @@ def last_start(directory):
     )
 
 
-def stop_and_verify(client, started_at, cutoff):
+def stop_and_verify(client, started_at, cutoff, *, require_stopped=False):
     # A normal, long-running experiment only needs two consecutive reads.
     verify_after = grace_end(started_at)
     offline_reads = 0
     while time.monotonic() < cutoff:
         try:
             state, usage = client.status()
-            if state in OFFLINE:
+            if state == "stopped" or (state == "absent" and not require_stopped):
                 offline_reads += 1
                 if offline_reads >= 2 and time.monotonic() >= verify_after:
+                    print(f"Final GET state: {state} (two consecutive reads)", flush=True)
                     return usage
             else:
                 offline_reads = 0
@@ -115,7 +116,7 @@ def stop_and_verify(client, started_at, cutoff):
     raise TimeoutError("Stop not verified")
 
 
-def supervise(client, directory, seconds, cancelled):
+def supervise(client, directory, seconds, cancelled, *, resume_only=False):
     if not 1 <= seconds <= MAX_SECONDS or not directory.is_absolute():
         raise ValueError("Invalid experiment window")
     # A fresh private directory prevents reuse of another experiment's marker.
@@ -123,7 +124,7 @@ def supervise(client, directory, seconds, cancelled):
     deadline = time.time() + seconds
     monotonic_end = time.monotonic() + seconds
     state, initial_usage = client.status()
-    if state not in OFFLINE:
+    if state not in OFFLINE or (resume_only and state != "stopped"):
         print("Preflight refused: machine not offline.", flush=True)
         raise ValueError("Machine is already active or transitioning")
 
@@ -153,7 +154,7 @@ def supervise(client, directory, seconds, cancelled):
             cutoff = time.monotonic() + CLOSE_BUDGET
             started_at = last_start(directory)
             if started_at:
-                final_usage = stop_and_verify(client, started_at, cutoff)
+                final_usage = stop_and_verify(client, started_at, cutoff, require_stopped=resume_only)
                 print(f"Stop verified. Usage in seconds: {initial_usage} -> {final_usage}")
             else:
                 print("No local start requested. No stop sent.")
@@ -163,6 +164,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--confirm-exclusive-use", action="store_true", required=True)
     parser.add_argument("--seconds", type=int, required=True)
+    parser.add_argument("--resume-only", action="store_true")
     parser.add_argument(
         "--dir", type=Path, required=True, help="New absolute private directory"
     )
@@ -179,7 +181,8 @@ def main():
     for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(signum, cancel)
     try:
-        supervise(OpenLabs(token), args.dir, args.seconds, lambda: cancelled)
+        supervise(OpenLabs(token), args.dir, args.seconds, lambda: cancelled,
+                  resume_only=args.resume_only)
     except REQUEST_ERRORS:
         # Never print raw request data, provider messages, or exception details.
         print("Guard failed. Verify sandbox state before continuing.", file=sys.stderr)

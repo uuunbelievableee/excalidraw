@@ -90,13 +90,14 @@ def start_private(command, token, **kwargs):
         return subprocess.Popen(command, cwd=ROOT, stdin=reader, **kwargs)
 
 
-def run(directory, token, seconds, *, save_to=None, resume_only=False):
+def run(directory, token, seconds, *, save_to=None, resume_only=False, evidence=False):
     # Keep the intent marker independent of temporary credential cleanup,
     # even if the controlling terminal closes during shutdown.
     guard_dir = Path(tempfile.mkdtemp(prefix="l1-guard-")).resolve() / "state"
     guard = start_private([
         sys.executable, "-B", "scripts/l1/guard.py", "--confirm-exclusive-use",
         "--seconds", str(seconds), "--dir", str(guard_dir),
+        *(["--resume-only"] if resume_only else []),
     ], token, start_new_session=True)
     service = None
     try:
@@ -125,6 +126,18 @@ def run(directory, token, seconds, *, save_to=None, resume_only=False):
         if resume_only:
             command.append("--resume-only")
         service = start_private(command, token)
+        if evidence:
+            while not (directory / "listening").exists():
+                if guard.poll() is not None or service.poll() is not None or time.time() > deadline - 180:
+                    raise RuntimeError("Local service not ready")
+                time.sleep(0.1)
+            # Exactly one browser invocation. Return through finally on success,
+            # test failure or timeout; never wait out the unused guard window.
+            subprocess.run([
+                "node", "tests/l1/experiment-editor.mjs", "--authorized-experiment",
+                str(directory), "--evidence", "--verify-restored",
+            ], cwd=ROOT, check=True, timeout=max(1, deadline - time.time() - 3))
+            return
         while guard.poll() is None:
             if service.poll() is not None:
                 raise RuntimeError("Local service exited")
@@ -138,6 +151,7 @@ def run(directory, token, seconds, *, save_to=None, resume_only=False):
         if guard.wait(timeout=110) != 0:
             raise RuntimeError("Guard could not confirm closure")
         (directory / "guard.json").unlink(missing_ok=True)
+        (directory / "listening").unlink(missing_ok=True)
         for marker in ("start.requested", "start.pending", "start.uncertain"):
             (guard_dir / marker).unlink(missing_ok=True)
         guard_dir.rmdir()
@@ -154,9 +168,13 @@ def main():
     source.add_argument("--mac-keychain", action="store_true",
                         help="Use only this project's macOS login keychain entry")
     parser.add_argument("--seconds", type=int, default=780)
+    parser.add_argument("--evidence", action="store_true",
+                        help="One approved two-pass recovery check, then close immediately")
     parser.add_argument("--resume-only", action="store_true",
                         help="Refuse to request creation if the machine no longer exists")
     args = parser.parse_args()
+    if args.evidence and (not args.resume_only or not args.mac_keychain or args.seconds < 360):
+        parser.error("Automated recovery requires --resume-only --mac-keychain and a sufficient window")
     if not 60 <= args.seconds <= 780:
         parser.error("Choose 60 to 780 seconds, allowing time for shutdown")
     if not (ROOT / "excalidraw-app/build/index.html").is_file():
@@ -164,6 +182,8 @@ def main():
     helper = build_keychain_helper() if args.mac_keychain else None
     token = keychain(helper) if helper else None
     new_entry = helper if token is None else None
+    if args.evidence and not token:
+        raise RuntimeError("Existing keychain entry required for automated check")
     if token is None:
         token = read_token(args.mac_prompt or args.mac_keychain, save=args.mac_keychain)
     if (not token or len(token) > 4096 or not token.isascii()
@@ -176,7 +196,8 @@ def main():
                        stdout=subprocess.DEVNULL)
         credentials = next(directory.glob("l1-access-*"))
         print(f"Private experiment directory: {credentials}", flush=True)
-        run(credentials, token, args.seconds, save_to=new_entry, resume_only=args.resume_only)
+        run(credentials, token, args.seconds, save_to=new_entry, resume_only=args.resume_only,
+            evidence=args.evidence)
 
 
 if __name__ == "__main__":
