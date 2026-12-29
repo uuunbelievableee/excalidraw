@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/sandbox.mjs": {
+      "maxDuration": 60
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",
@@ -10,6 +15,10 @@
         {
           "key": "X-Content-Type-Options",
           "value": "nosniff"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'self'"
         },
         {
           "key": "Feature-Policy",

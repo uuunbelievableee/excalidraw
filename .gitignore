@@ -1,6 +1,11 @@
 .DS_Store
 .env.development.local
 .env.local
+.env
+*.access
+L1_SIGNING_KEY
+L1_GRANTS
+__pycache__/
 .env.production.local
 .env.test.local
 .envrc
