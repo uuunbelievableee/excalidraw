@@ -93,7 +93,7 @@ async function check() {
     process.stdout.write(`${label}\n`);
   };
   try {
-    client = await request.newContext({ proxy, timeout: 24000 });
+    client = await request.newContext({ proxy, timeout: 45000 });
     for (const path of ["/", "/api/sandbox"]) {
       const response = await client.fetch(origin + path, {
         method: path === "/" ? "GET" : "POST",
@@ -108,7 +108,7 @@ async function check() {
       assert.ok(redirect || [401, 403].includes(status));
     }
     await client.dispose();
-    client = await request.newContext({ proxy, timeout: 24000 });
+    client = await request.newContext({ proxy, timeout: 45000 });
     progress("申请本轮自动验收访问权限");
     requested = true;
     const created = api(bypassPath, {
@@ -123,7 +123,13 @@ async function check() {
           maxRedirects: 0,
           headers: { ...options.headers, "x-vercel-protection-bypass": secret },
         });
-      let result = await send();
+      let result = await send().catch(async (err) => {
+        if (options.method) {
+          throw err;
+        }
+        process.stdout.write("Retrying an interrupted static GET\n");
+        return send();
+      });
       // A freshly generated permission can reach different edges at different
       // times. Never follow a redirect or replay an action.
       for (const interval of [2500, 5000, 10000]) {
@@ -174,7 +180,10 @@ async function check() {
     let rejected = false;
     const errors = [];
     const fonts = new Set();
-    page.on("pageerror", () => errors.push(true));
+    page.on("pageerror", () => {
+      errors.push(true);
+      process.stdout.write("Preview JavaScript error\n");
+    });
     // Only forward the expected static GETs and empty same-origin POST.
     // Authentication is added by the test runner and never by page scripts.
     await page.route("**/*", async (route) => {
@@ -225,14 +234,27 @@ async function check() {
         if (response.status() >= 300 && response.status() < 400) {
           return route.abort();
         }
+        if (
+          req.resourceType() === "script" ||
+          req.resourceType() === "stylesheet"
+        ) {
+          process.stdout.write(
+            `Preview ${req.resourceType()} bytes ${
+              (await response.body()).length
+            }\n`,
+          );
+        }
         await route.fulfill({ response });
       } catch {
+        process.stdout.write(
+          `Unable to deliver Preview ${req.resourceType()}\n`,
+        );
         await route.abort().catch(() => {});
       }
     });
     const first = await page.goto(origin, {
       waitUntil: "domcontentloaded",
-      timeout: 60000,
+      timeout: 105000,
     });
     assert.equal(first.status(), 200);
     await page.locator("canvas.interactive").waitFor();
@@ -289,7 +311,7 @@ async function check() {
     );
     step = "08";
     progress("刷新并核对持久化");
-    await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 105000 });
     await page.getByTestId("vscode-open").waitFor();
     await checkRestored(page, resized);
     assert.ok(calls === 1 && !rejected && !errors.length);
@@ -312,9 +334,8 @@ async function check() {
     await client?.dispose().catch(() => {});
     try {
       if (requested) {
-        if (Object.hasOwn(api(projectPath).protectionBypass || {}, secret)) {
-          api(bypassPath, { revoke: { secret, regenerate: false } });
-        }
+        // Revoke directly, even if a cached project read omits a new grant.
+        api(bypassPath, { revoke: { secret, regenerate: false } });
         assert.ok(
           !Object.hasOwn(api(projectPath).protectionBypass || {}, secret),
         );
@@ -325,6 +346,11 @@ async function check() {
     } catch {
       process.stderr.write(
         "Automation permission cleanup needs verification\n",
+      );
+      await report.fail(
+        undefined,
+        "临时验收权限撤销尚未确认，需要回查新项目。",
+        "10",
       );
       process.exitCode = 1;
     }

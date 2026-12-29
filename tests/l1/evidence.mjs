@@ -1,5 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { lstat, mkdir, mkdtemp, rename, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { renderReport } from "./render-report.mjs";
@@ -19,6 +25,17 @@ const checks = [
 
 const repo = resolve(import.meta.dirname, "../..");
 const elapsed = (since) => Math.round(performance.now() - since);
+
+// The checked-out HEAD may have moved since the app was built.
+async function buildRevision() {
+  const file = join(repo, "excalidraw-app/build/version.json");
+  const { version } = JSON.parse(await readFile(file, "utf8"));
+  const hash = /-([a-f0-9]{7,40})$/.exec(version)?.[1];
+  if (!hash) {
+    throw new Error("Rebuild before collecting evidence");
+  }
+  return hash;
+}
 
 // Only capture a fresh, controlled whiteboard. Never include browser chrome,
 // credential fields, platform overlays, or an unknown third-party document.
@@ -106,12 +123,7 @@ export async function createEvidence({
     title,
     mode,
     issues: [...issues],
-    version:
-      version ??
-      execFileSync("git", ["rev-parse", "--short", "HEAD"], {
-        cwd: repo,
-        encoding: "utf8",
-      }).trim(),
+    version: version ?? (await buildRevision()),
     startedAt,
     totalMs: 0,
     performanceMs: null,
