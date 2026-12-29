@@ -12,7 +12,7 @@
 
 ## 当前独立 Preview
 
-[访问受保护的 Preview](https://ai-builder-l1-redo-20261229-er7ztlbrw-unbelievable1.vercel.app)。用当前项目有权限的 Vercel 账号登录。可使用白板、点击 Vs、移动和缩放嵌入元素、刷新恢复。此地址验证的是未启用沙箱时的交互。函数拒绝真实开机，不需要输入课程凭证。第三方评审和正式地址仍待开通。
+[访问最新受保护 Preview](https://ai-builder-l1-redo-20261229-kygyvqres-unbelievable1.vercel.app)。标准包 `0be9adb8`，Vercel 已确认 READY，匿名 HEAD 返回 302。需有该项目访问权，保留站点不开放真实开机。独立评审测试用的两个临时部署已撤下，不能复用其访问权限。另有[上一份安全 Preview](https://ai-builder-l1-redo-20261229-ilwa3eobv-unbelievable1.vercel.app)，已在独立 Chromium 中核对版本、白板和 503。正式站点仍待授权。参见[老师使用说明](REVIEWER.md)与[发布和回滚清单](RELEASE.md)。
 
 新项目 `ai-builder-l1-redo-20261229` 已完成强制首次部署。唯一生产占位包为空白静态文件及全路径拒绝配置，没有应用或别名。不要再次发布占位页。部署应用时在独立候选目录明确指定 `vercel deploy --environment preview --project ai-builder-l1-redo-20261229 --dry --json`，先逐项复核路径、体积和摘要，再按当次发布许可将预检参数换为 `--archive=tgz`。回查目标为 Preview、保护生效、未绑定旧仓库和生产域名。不要移除本分支禁用 Git 自动部署的规则。
 
@@ -97,6 +97,18 @@
 - 最后 30 秒拒绝新开机。验证一结束便在启动器按 Ctrl+C 提前收尾。到点或中断时，守卫撤销入口，明确拒绝的启动不产生控制权。已接受或结果不明的开机申请会触发保留文件的停机回查。末次开机申请起 55 秒内可能有迟到启动，需覆盖这段时间，确认连续离线并记录开始与结束用量。收尾轮询预算 90 秒，预留的两分钟包括请求超时余量。
 - 看到停机复核成功或未申请启动才算正常收尾。断网、断电、进程被强制终止可能影响保障。遇到异常立即核对平台状态，在获准的停机范围内补停并复查。不得以删除替代停机。重新开实验须重新授权。
 - 正式站点只使用 Vercel 函数。课程额度每日三小时，北京时间 08:00 重置。平台空闲 30 分钟自动停机，实际终端连接是否影响判闲需单独实测。页面不发送后台保活或定时续签。
+
+## 临时 Preview 独立评审演练
+
+此流程仅供有当次授权的开发者运行，生产环境无需守卫或测试浏览器。先核对新项目、Hobby 额度、登录、部署保护和唯一实验授权。CLI 不在 PATH 时可用 `L1_VERCEL_CLI` 指向已登录的官方可执行文件。控制面可用原有系统网络配置。必须保证云端浏览器直达候选站和编辑器，全程不得向网页注入个人账号或平台管理权限。
+
+1. 先跑离线回归，再从干净提交构建和生成标准目录。使用 `node tests/l1/local-editor.mjs /绝对路径/bin/code-server --linux-client --evidence --redact` 模拟 Linux 客户端，终端实际为本机进程。标准候选站不含试验控制器，也不启用开机。
+2. 每轮单独建立绝对路径的 0700 临时目录，前缀 l1-review-。用项目内 `review_admin.private` 保存当前轮次的随机 nonce。仅在独立项目运行 `review_admin.worker`，它生成受保护的测试浏览器目录。该部署不能带有平台变量。确认无其他自动化权限，先在安全站完成临时访问、撤销和再次拒绝测试。正式 CLI 和管理操作均须隐藏输出。
+3. 使用 `review.setup` 读取钥匙串和既有机器创建时间，生成独立临时工作区名和分用户授权，仅给临时 Preview 设置敏感变量。函数入口替换为试验适配器，调用同一授权、启动和预览模块。部署成功立即移除项目变量。因已部署的函数仍有变量快照，必须在结束时撤下这一临时部署。用 `review.preflight` 核实白板、匿名和错误凭证。使用官方自动化凭证仅领取本站短期访问权限，不能把项目级权限交给老师。
+4. 仅在本轮批准、守卫就绪条件满足时调用一次 `python3 -B scripts/l1/review.py --authorized-single-recovery --dir <本轮私有目录>`。时间限制由守卫从预检前开始计。操作期限提前三秒关闭，首次启动额外限 38 秒且只供首轮授权。已有会话与截图轮没有开机权。账户级恢复请求不能指定机器 ID，按创建时间指纹与额度核对，只准独占。跨实例没有全局事务保证，控制器严禁重发首轮请求。
+5. 运行中断先看 guard.lock、start.pending 与 result.json。不得清掉标记重新开始。守卫在截止、父进程消失或中断时并行关闭访问、撤掉临时应用并核对停机。stopped、sameMachine、closed 和最终用量须分别检查。不能确认停机立即通知学员。按匹配的部署标记用 `review_admin.retire` 收回本轮 worker，清理测试权限，复核变量、临时权限和两个临时部署均无残留。只保留标准受保护站和本机脱敏证据。
+
+真实交付时，优先使用正式域名上的独立应用口令。临时浏览器的[官方自动化访问](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)仅用于测试。Hobby 的[可分享链接](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/sharable-links)全账号限一条，创建前核对团队 Deployment Protection 下已有访问，禁止替换历史链接。
 
 ## 常见恢复路径
 

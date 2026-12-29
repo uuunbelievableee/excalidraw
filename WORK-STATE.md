@@ -1,7 +1,10 @@
 # L1 工作快照
 
-第十二阶段，2026-12-29 23:44 +08:00。目标为独立评审从受保护 Preview 直达 Vercel 函数、OpenLabs 和嵌入式 VS Code，30 秒内可输入和使用终端。分支 learn/l1-redo-20261229，恢复起点 58d9a64c，代码 5822f1c5。先查 git status 和 HEAD。既有基线勿重跑。
+2026-12-30 00:15 +08:00。目标为独立评审从线上白板随时启动 VS Code，输入与终端 ≤30 秒。第十二阶段临时 Preview 实验已停机并收尾，下一次真实实验需新增授权。
 
-本轮新增授权仅 ai-builder-l1-redo-20261229 独立 Preview，受控第三方模拟和一次独占 15 分钟恢复，前 780 秒验收，余 120 秒停机复核。预检不启动。禁止 Production、正式域名、发件、推送、付费、覆盖文件、删机和重建。正式业务禁止本机代理、网关或本机白板。超 30 秒仍验功能。任何中断先查独立守卫、启动标记和脱敏结果，禁止重复启动。
-此前 Preview https://ai-builder-l1-redo-20261229-er7ztlbrw-unbelievable1.vercel.app 受保护且开机关。第三轮真实报告 .l1-evidence/2026-12-29T140301Z-vvfvxZ/index.html，整行 43.464、新提示符 49.854、主脚本传输 15.004 秒，未达标。后续优化减少一次命令，离线验收见 docs/l1/ACCEPTANCE.md。项目凭证只从登录钥匙串读取。
-本轮只读预检 stopped、540/10800 秒。平台只提供创建时间，以其指纹核对机器。已部署安全 Preview https://ai-builder-l1-redo-20261229-ilwa3eobv-unbelievable1.vercel.app，版本 5822f1c5，无凭证，匿名 302、授权 200、开机 503。Mac 直连超时，改用同一项目一次性远端浏览器 Preview 实际直连，Vercel 官方自动化入口独立撤销后 302。非真人分享链接。CLI 仅管理面使用本机网络配置。临时目录 /private/tmp/l1-review-vhwyzs4j，含不可公开的本轮状态，仅读取标记和 result.json。真实开机权尚未使用。41 Node +36 Python 和 ESLint 已过。下一步构建、预检试验站、守卫就绪才执行一次恢复。
+- 分支 `learn/l1-redo-20261229`，原始 `4a12effe`，上次推送 `37843821`，本轮起点 `58d9a64c`，本轮部署和实测源码 `0be9adb8`。Linux 验收修复 `65c44800`，此后仅文档，查 git status 和 HEAD。无未提交业务改动。既有基线不重跑。
+- 独立 Hobby 项目 ai-builder-l1-redo-20261229。最新安全 Preview https://ai-builder-l1-redo-20261229-kygyvqres-unbelievable1.vercel.app，READY，匿名 302 需项目权限，真实开机关闭。两个一次性实验部署已撤，项目变量和临时访问权限均为 0。旧项目、历史站点、生产占位页均未修改。
+- 12 月 29 日 23:50:44 守卫就绪。唯一真实启动已用完，绝不重开。23:51:55 前连续两次 GET stopped，创建时间指纹一致，平台没有机器 ID，用量 540→587 秒。证据 .l1-evidence/2026-12-29T155044Z-d5ko6en9/index.html，含原始画面、recovery.json 和失败原因。
+- Mac 直连超时。独立云端 Chromium 通过 Vercel 自动化授权直连试验站，无个人会话。核实错误授权拒绝、两次进入真实编辑器、WebSocket、首键和 hello.py 保存。本轮网关 6.791、工作台 11.197、首键 17.898、整行 18.001 秒。上轮整行 43.464 秒，网络不同。终端获焦后辅助视图无文本。实际运行、刷新和 30 秒整体目标未验证，未测真人分享或实际关机。
+- 本机模拟 Linux 标识复现，改用命令面板 Open Accessible View 后 01–09 通过。报告 .l1-evidence/2026-12-29T160428Z-Cf2khY/index.html。已改为失败也保存分段。Node 44、Python 36、ESLint 及离线生产入口回归通过。
+- 后续仅有本地开发、验证和本地提交权限。禁止未经新授权开机、部署、发件、域名、推送、付费和删机。下一次独占复测先按 docs/l1/OPERATIONS.md 完成预检，新目录和守卫，不复用旧授权。优先完成终端、执行、中断、刷新及导出实证。正式站、真实判闲与过期、学员亲验和版本交付另见 docs/l1/RELEASE.md、REVIEWER.md。
