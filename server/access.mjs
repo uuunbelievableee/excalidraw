@@ -65,7 +65,7 @@ export function createAccess(signingKey, verifiers) {
       .digest("base64url");
   }
 
-  function authorized(cookies) {
+  function sessionEnd(cookies) {
     const value = cookies
       ?.split(/;\s*/)
       .find((part) => part.startsWith(`${cookieName}=`));
@@ -81,7 +81,8 @@ export function createAccess(signingKey, verifiers) {
       Date.now() < Number(expires) * 1000 &&
       extra === undefined &&
       !!signature &&
-      equal(signature, sign(id, expires))
+      equal(signature, sign(id, expires)) &&
+      Number(expires) * 1000
     );
   }
 
@@ -89,7 +90,7 @@ export function createAccess(signingKey, verifiers) {
   // against guessing across independent serverless instances.
   let checking = 0;
   const failures = new Map();
-  async function login(code) {
+  async function login(code, until = Infinity) {
     const [id, password, extra] = code.split(".");
     const user = users.get(id);
     if (!user || !password || !validKey.test(password) || extra !== undefined) {
@@ -115,14 +116,20 @@ export function createAccess(signingKey, verifiers) {
         return { error: "unauthorized" };
       }
       failures.delete(id);
-      const expires = Math.floor(Date.now() / 1000) + lifetime;
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      const expires = Math.min(nowSeconds + lifetime, Math.floor(until / 1000));
+      if (!Number.isSafeInteger(expires) || expires <= nowSeconds) {
+        return { error: "unauthorized" };
+      }
       const value = [id, expires, sign(id, expires)].join(".");
       return {
-        cookie: `${cookieName}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${lifetime}`,
+        cookie: `${cookieName}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${
+          expires - nowSeconds
+        }`,
       };
     } finally {
       checking--;
     }
   }
-  return { authorized, login };
+  return { authorized: (cookies) => !!sessionEnd(cookies), sessionEnd, login };
 }

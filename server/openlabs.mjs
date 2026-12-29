@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
 const endpoint = "https://openlabs.live/api/builder-sandbox/v1/sandbox";
@@ -84,7 +85,7 @@ print("installed" if installed else "start")
 '`;
 
 // Keep the lock in the supervisor, so editor subprocesses cannot inherit it.
-const launch = `${python} '${probe}
+const launch = (initialize = "") => `${python} '${probe}
 if not configured() or healthy():
     raise SystemExit(0)
 with (root / "service.lock").open("a") as lock:
@@ -94,7 +95,7 @@ with (root / "service.lock").open("a") as lock:
         raise SystemExit(0)
     # Resolve the course folder inside VS Code, without an extra HTTP redirect
     # or restoring another directory previously opened by a reviewer.
-    subprocess.run([server, "--user-data-dir", profile, "--bind-addr", "0.0.0.0:${port}", "--auth", "none",
+${initialize}    subprocess.run([server, "--user-data-dir", profile, "--bind-addr", "0.0.0.0:${port}", "--auth", "none",
                     "--disable-workspace-trust", "--disable-telemetry", "--disable-update-check",
                     "--ignore-last-opened", "--vscode-option", "default-folder=" + str(workspace)],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
@@ -145,8 +146,8 @@ function preview({ url, expiresAt, port: previewPort }) {
   return { url: target.href, expiresAt: new Date(expiration).toISOString() };
 }
 
-async function startEditor(request) {
-  await request("/exec", { command: launch, background: true });
+async function startEditor(request, command = launch()) {
+  await request("/exec", { command, background: true });
   const ready = await request("/exec", {
     command: waitForEditor,
     timeout: 10,
@@ -159,6 +160,34 @@ async function startEditor(request) {
     throw new SandboxError("unavailable");
   }
   return state === "ready";
+}
+
+// An experiment is restricted to an existing installation. The server chooses
+// a fresh, private directory and never uses a browser-provided file name.
+async function reviewEditor(request, name, resumed) {
+  if (!/^l1-review-[a-f0-9]{12}$/.test(name)) {
+    throw new SandboxError("unavailable");
+  }
+  if (resumed) {
+    const command = launch(
+      `    if workspace.is_symlink():
+        raise SystemExit(1)
+    workspace = workspace / "${name}"
+    workspace.mkdir(mode=0o700)
+`,
+    );
+    if (!(await startEditor(request, command))) {
+      throw new SandboxError("unavailable");
+    }
+  } else {
+    const check = await request("/exec", {
+      command: waitForEditor,
+      timeout: 10,
+    });
+    if (check.exitCode !== 0 || check.result?.trim() !== "ready") {
+      throw new SandboxError("unavailable");
+    }
+  }
 }
 
 async function openEditor(request, observe, resumed) {
@@ -213,12 +242,20 @@ export function createSandbox({
   pollMs = 750,
   observe,
   allowCreate = true,
+  review,
 }) {
   let pending;
+  let attempted = false;
 
-  async function open() {
+  async function open({ deadline, resumeBy, mark } = {}) {
     observe?.("request");
-    const signal = AbortSignal.timeout(timeoutMs);
+    const budget = review
+      ? Math.min(timeoutMs, deadline - Date.now())
+      : timeoutMs;
+    if (!(budget > 0)) {
+      throw new SandboxError("unavailable");
+    }
+    const signal = AbortSignal.timeout(budget);
     async function request(path = "", body) {
       signal.throwIfAborted();
       const response = await fetchImpl(endpoint + path, {
@@ -267,16 +304,39 @@ export function createSandbox({
         const { sandbox, usage } = await request();
         checkUsage(usage);
         const state = sandbox === null ? "deleted" : sandbox?.state;
+        if (
+          review &&
+          (typeof sandbox?.createdAt !== "string" ||
+            createHash("sha256").update(sandbox.createdAt).digest("hex") !==
+              review.identity ||
+            !Number.isSafeInteger(usage?.usedSeconds) ||
+            ![
+              "starting",
+              "started",
+              "stopped",
+              "pending",
+              "restoring",
+            ].includes(state))
+        ) {
+          throw new SandboxError("unavailable");
+        }
         if (!allowCreate && state === "deleted") {
           throw new SandboxError("unavailable");
         }
         if (state === "started") {
           confirmed = true;
           observe?.("machine-ready");
-          await openEditor(request, observe, resumed);
+          mark?.("machine");
+          if (review) {
+            await reviewEditor(request, review.workspaceName, resumed);
+          } else {
+            await openEditor(request, observe, resumed);
+          }
           observe?.("editor-ready");
+          mark?.("editor");
           const result = preview(await request("/preview", { port }));
           observe?.("preview-ready");
+          mark?.("preview");
           return result;
         }
         if (
@@ -292,6 +352,17 @@ export function createSandbox({
           throw new SandboxError("unavailable");
         }
         if (offline && !startRequested) {
+          if (review) {
+            if (
+              attempted ||
+              state !== "stopped" ||
+              !(Date.now() < resumeBy) ||
+              usage.usedSeconds !== review.usedSeconds
+            ) {
+              throw new SandboxError("unavailable");
+            }
+            attempted = true;
+          }
           startRequested = true;
           confirmed = false;
           observe?.(state === "deleted" ? "create" : "resume");
@@ -312,9 +383,9 @@ export function createSandbox({
   }
 
   // Share only concurrent opens. Each later click needs a fresh preview.
-  return () => {
+  return (options) => {
     if (!pending) {
-      pending = open()
+      pending = open(options)
         .catch((error) => {
           if (error instanceof SandboxError) {
             throw error;

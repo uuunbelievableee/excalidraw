@@ -6,6 +6,7 @@ import {
   rename,
   writeFile,
 } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { renderReport } from "./render-report.mjs";
@@ -184,8 +185,17 @@ export async function createEvidence({
   issues = [],
   version,
   expectations = {},
+  temporary = false,
+  previousMs = 0,
 }) {
-  const root = join(repo, ".l1-evidence");
+  const root = temporary ? tmpdir() : join(repo, ".l1-evidence");
+  if (
+    !Number.isSafeInteger(previousMs) ||
+    previousMs < 0 ||
+    previousMs > 900000
+  ) {
+    throw new Error("Invalid previous pass duration");
+  }
   await mkdir(root, { recursive: true, mode: 0o700 });
   if (!(await lstat(root)).isDirectory()) {
     throw new Error("Invalid evidence root");
@@ -221,14 +231,16 @@ export async function createEvidence({
   };
   const dest = join(dir, "index.html");
   async function save() {
-    data.totalMs = elapsed(start);
+    data.totalMs = previousMs + elapsed(start);
     await writeFile(join(dir, "partial.html"), renderReport(data), {
       mode: 0o600,
     });
     await rename(join(dir, "partial.html"), dest);
   }
   await save();
-  process.stdout.write(`Evidence report ${dest}\n`);
+  if (!temporary) {
+    process.stdout.write(`Evidence report ${dest}\n`);
+  }
   return {
     setTiming(ms, note) {
       data.performanceMs = ms;

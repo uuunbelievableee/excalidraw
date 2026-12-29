@@ -42,6 +42,11 @@ async function reportAssets(iframe) {
         return { asset, observed: false };
       }
       const { transferSize, encodedBodySize, decodedBodySize } = item;
+      // These are VS Code's own marks, not a JavaScript CPU profile.
+      const mark = (name) =>
+        view.performance.getEntriesByName(name, "mark")[0]?.startTime;
+      const main = mark("code/didLoadWorkbenchMain");
+      const restored = mark("code/didStartWorkbench");
       return {
         asset,
         transferSize,
@@ -50,12 +55,21 @@ async function reportAssets(iframe) {
         startMs: Math.round(item.startTime),
         firstByteMs: Math.round(item.responseStart),
         endMs: Math.round(item.responseEnd),
+        ...(asset === "workbench.js" && main >= item.responseEnd
+          ? {
+              toMainMs: Math.round(main - item.responseEnd),
+              ...(restored >= main
+                ? { restoreMs: Math.round(restored - main) }
+                : {}),
+            }
+          : {}),
       };
     });
   });
   process.stdout.write(
     `Document-relative asset metrics ${JSON.stringify(metrics)}\n`,
   );
+  return metrics[0];
 }
 
 // Never echo a Playwright error. It may include a signed preview or input value.
@@ -70,12 +84,15 @@ export async function exerciseEditor(
     evidence,
     network,
     releaseStart,
+    cloudWorkspace,
+    onSample,
   } = {},
 ) {
   let stage = "setup";
-  const fileName = workspace
-    ? "hello.py"
-    : `l1-${randomBytes(6).toString("hex")}.py`;
+  const fileName =
+    workspace || (cloudWorkspace && evidence)
+      ? "hello.py"
+      : `l1-${randomBytes(6).toString("hex")}.py`;
   const elapsed = (start) => Math.round(performance.now() - start);
   try {
     page.setDefaultTimeout(workspace ? 12500 : 35000);
@@ -86,6 +103,12 @@ export async function exerciseEditor(
     stage = "enrollment";
     await page.goto(origin, { waitUntil: "domcontentloaded" });
     await button.click({ trial: true });
+    if (cloudWorkspace) {
+      assert.ok(/^l1-review-[a-f0-9]{12}$/.test(cloudWorkspace));
+      assert.ok(
+        new URL(page.url()).origin === origin && network.requests === 0,
+      );
+    }
     if (evidence) {
       stage = "whiteboard";
       await page.locator("canvas.interactive").waitFor();
@@ -102,6 +125,11 @@ export async function exerciseEditor(
     beginOpen?.(click);
     await button.click();
     const input = page.getByTestId("vscode-access-code");
+    if (cloudWorkspace) {
+      await input.waitFor();
+      assert.ok(new URL(page.url()).origin === origin);
+      assert.deepEqual(network.responses, [401]);
+    }
     await input.fill(code);
     const submit = performance.now();
     const workbenchMs = await workbench(click, async () => {
@@ -140,6 +168,20 @@ export async function exerciseEditor(
       );
     }
     stage = "create Python file";
+    if (cloudWorkspace) {
+      // Refuse even an empty existing tab. The destination is also checked on
+      // the exact Monaco model before the first key is sent.
+      assert.equal(
+        await files.first().getByText(fileName, { exact: true }).count(),
+        0,
+      );
+      assert.equal(
+        await iframe
+          .locator(`.monaco-editor[data-uri$="/${fileName}"]`)
+          .count(),
+        0,
+      );
+    }
     await files.first().hover();
     await iframe.locator(".codicon-new-file").first().click();
     const filename = iframe.locator(".explorer-folders-view input").first();
@@ -149,18 +191,21 @@ export async function exerciseEditor(
     stage = "first editor key";
     // Both filenames are strictly controlled test names. Check the editor
     // model, since the previous tab may remain visible during a transition.
+    const folder = cloudWorkspace ? `/${cloudWorkspace}` : "";
     const editorFor = (name) =>
       iframe
         .locator(
-          `.editor-instance .monaco-editor[data-uri$="/${name}"]:visible`,
+          `.editor-instance .monaco-editor[data-uri$="${folder}/${name}"]:visible`,
         )
         .first();
     const editor = editorFor(fileName);
     await editor.waitFor();
-    await editor
-      .locator("textarea:focus, .native-edit-context:focus")
-      .first()
-      .waitFor({ state: "attached" });
+    const waitForFocus = () =>
+      editor
+        .locator("textarea:focus, .native-edit-context:focus")
+        .first()
+        .waitFor({ state: "attached" });
+    await waitForFocus();
     const focusMs = elapsed(click);
     // The navigation indicator is opaque even though it permits pointer input.
     await page
@@ -190,7 +235,7 @@ export async function exerciseEditor(
           submit,
         )}ms from authorization\n`,
     );
-    await keyboard.press("Meta+s");
+    await keyboard.press("ControlOrMeta+s");
     if (workspace) {
       const file = join(workspace, fileName);
       for (let n = 0; n < 50; n++) {
@@ -215,6 +260,8 @@ export async function exerciseEditor(
         page,
         workspace
           ? '新建 hello.py，已读回首键 p，编辑器和本机文件均包含 print("hello")。'
+          : cloudWorkspace
+          ? '独立目录下新建 hello.py，读回首键 p 和 print("hello")，保存后未保存标志消失。'
           : "新建测试文件，读回首键 p 和整行代码，保存后未保存标志消失。",
       );
     }
@@ -340,6 +387,7 @@ export async function exerciseEditor(
     const outputMs = elapsed(click);
     const outputSinceAuthMs = elapsed(submit);
     const sample = {
+      submitMs: Math.round(submit - click),
       workbenchMs,
       treeMs,
       filenameMs,
@@ -362,7 +410,8 @@ export async function exerciseEditor(
     process.stdout.write(
       `PASS saved file and Python output after ${outputMs}ms from click, ${outputSinceAuthMs}ms from authorization\n`,
     );
-    await reportAssets(iframe);
+    sample.asset = await reportAssets(iframe);
+    onSample?.(sample);
     stage = "start HTTP server";
     await command("python3 -m http.server 0 --bind 127.0.0.1");
     const { match: serving } = await output(/Serving HTTP on/);
@@ -415,7 +464,9 @@ export async function exerciseEditor(
     }
     const start = performance.now();
     beginOpen?.(start);
-    await workbench(start, () => button.click());
+    const reopened = {
+      workbenchMs: await workbench(start, () => button.click()),
+    };
     if (evidence) {
       await files.first().waitFor();
       await checkRestored(page, expectedGeometry);
@@ -430,13 +481,30 @@ export async function exerciseEditor(
     stage = "reopened file and terminal";
     await iframe.getByText(fileName, { exact: true }).first().dblclick();
     await verifyLine(editor);
+    reopened.readbackMs = elapsed(start);
     process.stdout.write(
       `Reopened file content verified after ${elapsed(start)}ms\n`,
     );
     await editor.click({ position: { x: 90, y: 90 } });
-    await terminal(start);
+    if (cloudWorkspace && !evidence) {
+      // Measure a real key separately after the historical readback cutoff.
+      // Restore the controlled test line before invoking Python again.
+      await waitForFocus();
+      await keyboard.press("x");
+      await editor
+        .locator(".view-line")
+        .filter({ hasText: /x/ })
+        .first()
+        .waitFor();
+      reopened.firstKeyMs = elapsed(start);
+      await keyboard.press("Backspace");
+      await verifyLine(editor);
+      await keyboard.press("ControlOrMeta+s");
+    }
+    Object.assign(reopened, await terminal(start));
     await command(`python3 ${fileName}`);
     await output(/^hello$/, `python3 ${fileName}`);
+    reopened.outputMs = elapsed(start);
     await terminalShot(
       "09",
       "刷新后重新打开同一文件，代码未变。在新终端再次执行 Python，命令之后输出 hello。",
@@ -445,7 +513,9 @@ export async function exerciseEditor(
     process.stdout.write(
       `PASS reload click to second Python output in ${elapsed(start)}ms\n`,
     );
-    await reportAssets(iframe);
+    reopened.asset = await reportAssets(iframe);
+    sample.reopened = reopened;
+    onSample?.(sample);
     if (verifyRestored) {
       // Check the dedicated exercise directory for a prior test file without
       // executing any existing code or reporting file names and contents.

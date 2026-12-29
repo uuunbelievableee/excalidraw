@@ -28,9 +28,13 @@ export function disabled() {
   return reply(503, { error: "disabled" });
 }
 
-export function createGateway({ origin, signingKey, grants }, start) {
+export function createGateway(
+  { origin, signingKey, grants, reviewGrant },
+  start,
+) {
   const access = createAccess(signingKey, grants);
   return async function handle(request) {
+    const began = performance.now();
     if (request.method !== "POST") {
       return reply(405, { error: "forbidden" });
     }
@@ -82,18 +86,40 @@ export function createGateway({ origin, signingKey, grants }, start) {
 
     let cookie;
     try {
-      if (!access.authorized(headers.get("cookie"))) {
+      let deadline = access.sessionEnd(headers.get("cookie"));
+      let resumeBy = 0;
+      if (!deadline) {
         if (!body.accessCode) {
           return reply(401, { error: "unauthorized" });
         }
-        const attempt = await access.login(body.accessCode);
+        const grant = reviewGrant
+          ? reviewGrant(body.accessCode)
+          : { code: body.accessCode };
+        if (!grant) {
+          return reply(401, { error: "unauthorized" });
+        }
+        deadline = grant.deadline;
+        resumeBy = grant.resumeBy;
+        const attempt = await access.login(grant.code, deadline);
         if (attempt.error) {
           return reply(statuses[attempt.error], { error: attempt.error });
         }
         cookie = attempt.cookie;
       }
-      const { url, expiresAt } = await start();
-      return reply(200, { url, expiresAt }, cookie);
+      const times = [];
+      const mark = (name) =>
+        times.push(`${name};dur=${Math.round(performance.now() - began)}`);
+      mark("auth");
+      const { url, expiresAt } = await start({ deadline, resumeBy, mark });
+      if (reviewGrant && !(deadline > Date.now())) {
+        return disabled();
+      }
+      const response = reply(200, { url, expiresAt }, cookie);
+      if (reviewGrant) {
+        mark("total");
+        response.headers.set("Server-Timing", times.join(", "));
+      }
+      return response;
     } catch (error) {
       // Don't forward provider responses, exception messages or signed URLs on failure.
       const code =
