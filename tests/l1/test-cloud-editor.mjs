@@ -12,6 +12,31 @@ import {
   runPass,
   serverTimes,
 } from "./cloud-editor.mjs";
+import { followsCommand } from "./editor-flow.mjs";
+
+test("terminal output must follow the current command, including a visual wrap", () => {
+  const command = "python3 hello.py";
+  for (const echo of [
+    ["$ python3 hello.py"],
+    ["$ python3", "hello.py"],
+    ["$ python3 ", "hel", "lo.py"],
+    ["$ python3 he", "llo.py"],
+  ]) {
+    assert.ok(followsCommand([...echo, "hello"], echo.length, command));
+  }
+  assert.equal(
+    followsCommand(
+      ["$ python3 hello.py", "hello", "$ echo hello", "hello"],
+      3,
+      command,
+    ),
+    false,
+  );
+  assert.equal(
+    followsCommand(["$ python3 another.py", "hello"], 1, command),
+    false,
+  );
+});
 
 test("the isolated browser worker rejects bad authentication, foreign targets and expired windows before launching Chrome", async (t) => {
   const original = process.env;
@@ -101,7 +126,12 @@ test("the cloud report separates actual keys, the historical readback and unavai
     promptMs: 13890,
     startupMs: 13900,
     outputMs: 14750,
-    asset: { transferSize: 512, firstByteMs: 1500, endMs: 3500 },
+    asset: {
+      transferSize: 512,
+      firstByteMs: 1500,
+      endMs: 3500,
+      evaluationMs: 181,
+    },
     reopened: {
       workbenchMs: 4950,
       readbackMs: 6100,
@@ -121,6 +151,8 @@ test("the cloud report separates actual keys, the historical readback and unavai
   assert.match(note, /首键 p 回读 12\.117 秒，整行回读 12\.231 秒/);
   assert.match(note, /原文件读回 6\.100 秒，实键输入 6\.250 秒/);
   assert.match(note, /本轮减少 13\.004 秒/);
+  assert.match(note, /单独归因的主脚本执行 0\.181 秒/);
+  assert.match(note, /单独归因的主脚本执行 未测得/);
   assert.match(note, /主脚本首字节至接收完成 未测得/);
   assert.doesNotMatch(note, /private label|NaN|undefined/);
 });

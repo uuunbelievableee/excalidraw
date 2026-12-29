@@ -195,6 +195,7 @@ function cleanSample(value, reopened = false) {
       "firstByteMs",
       "endMs",
       "toMainMs",
+      "evaluationMs",
       "restoreMs",
     ]);
   }
@@ -298,6 +299,7 @@ function openingNote(entry, asset) {
     )}，完成至工作台入口标记 ${seconds(
       asset?.toMainMs,
     )}，入口到工作台启动标记 ${seconds(asset?.restoreMs)}。`,
+    `浏览器单独归因的主脚本执行 ${seconds(asset?.evaluationMs)}。`,
   ].join("");
 }
 
@@ -356,7 +358,7 @@ export function cloudTimingNote(value, observed) {
             : `刷新重开计时不完整。${progressNote(reopened ?? {})}`,
         ].join("")
       : "刷新重开尚未完整计时。",
-    "脚本入口间隔含调度与其他模块，无法单独测定主脚本纯执行时间。",
+    "入口间隔含调度与其他模块。单独执行时间仅取浏览器归因的长帧记录，缺失时不推算。",
   ].join("");
 }
 

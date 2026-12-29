@@ -20,6 +20,7 @@ import tempfile
 import time
 
 from cloud_guard import identity
+from close_review import close
 from guard import OpenLabs
 from lab import build_keychain_helper, keychain, start_private
 from review_admin import (BASE, HOST, PROJECT, ROOT, api, check_dir, control, deploy,
@@ -137,6 +138,37 @@ def save_report(out, dest):
     print("Report",dest/"index.html",flush=True)
 
 
+def record_pass(result, dest, action):
+    # Commit the allowlisted measurements before processing a potentially
+    # incomplete or malformed attachment. Never retry the browser action.
+    metrics={k:result[k] for k in ("ok","stage","sample","partial","network","durationMs","exportVerified")
+             if k in result}
+    require(not re.search(r"https?://|daytonaproxy|__Host-|[A-Za-z0-9_-]{48}",json.dumps(metrics),re.I),
+            "metrics privacy")
+    private(dest/(action+".json"),metrics)
+    try:
+        require(action=="timing" and result.get("ok") or result.get("files"),"missing report")
+        save_report(result,dest/action)
+        return metrics,True
+    except Exception:
+        print("Report unavailable for",action,"- assessment incomplete",flush=True)
+        return metrics,False
+
+
+def finish_guard(guard, directory):
+    if guard.poll() is None:
+        guard.terminate()
+    guard.wait(timeout=125)
+    if not (directory/"start.pending").exists():
+        # The guard intentionally makes no cloud calls before the first ticket.
+        # Retire this trial only after confirming it has exited.
+        require(close(directory),"preflight cleanup failed")
+    outcome=load(directory/"result.json")
+    print("Independent guard",outcome,flush=True)
+    require(outcome["pending"] and outcome["stopped"] and outcome["sameMachine"]
+            and outcome["closed"] and outcome["usedAfter"] is not None, "check guard")
+
+
 def experiment(directory):
     check_dir(directory)
     require(not any((directory/n).exists() for n in ("guard.lock","start.pending","result.json")), "spent")
@@ -175,6 +207,7 @@ def experiment(directory):
         print("Guard ready UTC cutoff",datetime.fromtimestamp(deadline/1000,timezone.utc).isoformat(),
               "usage",window["usedSeconds"],flush=True)
         timing=None
+        reports_ok=True
         # The first capability is minted once, only after the ready record.
         # Neither navigation nor an authenticated reconnection gets this right.
         private(directory/"start.pending",True)
@@ -187,13 +220,8 @@ def experiment(directory):
             result=control(directory,{**params,"action":action,"accessCode":auth,
                                      "deadlineMs":deadline,"timing":timing},timeout=290)
             summarize(result)
-            save_report(result,dest/action)
-            # Only typed, aggregated browser measurements, never raw headers.
-            metrics={k:result[k] for k in ("ok","stage","sample","partial","network","durationMs","exportVerified")
-                     if k in result}
-            require(not re.search(r"https?://|daytonaproxy|__Host-|[A-Za-z0-9_-]{48}",json.dumps(metrics),re.I),
-                    "metrics privacy")
-            private(dest/(action+".json"),metrics)
+            metrics,saved=record_pass(result,dest,action)
+            reports_ok=reports_ok and saved
             if action=="timing":
                 timing=metrics
                 if result.get("ok"):
@@ -204,18 +232,13 @@ def experiment(directory):
                     require(identity(data)==info["identity"] and data["sandbox"]["state"]=="started",
                             "timing failed without active machine")
             else:
+                require(reports_ok,"incomplete evidence")
                 require(result.get("ok"),"screenshot flow")
                 require(timing and timing.get("ok"),"timing incomplete")
     finally:
         for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP):
             signal.signal(sig,signal.SIG_IGN)
-        if guard.poll() is None:
-            guard.terminate()
-        guard.wait(timeout=125)
-        outcome=load(directory/"result.json")
-        print("Independent guard",outcome,flush=True)
-        require(outcome["pending"] and outcome["stopped"] and outcome["sameMachine"]
-                and outcome["closed"] and outcome["usedAfter"] is not None, "check guard")
+        finish_guard(guard,directory)
 
 
 if __name__=="__main__":

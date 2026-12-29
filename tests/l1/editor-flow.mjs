@@ -6,6 +6,27 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { checkRestored, moveAndResize } from "./editor-geometry.mjs";
 
+// The terminal's accessible buffer wraps a long prompt. Preserve whitespace
+// inside the echoed command, including spaces at the boundary of two lines.
+export const followsCommand = (lines, index, command) => {
+  if (!command) {
+    return true;
+  }
+  const echo = lines.slice(0, index);
+  return (
+    echo.join("").trimEnd().endsWith(command) ||
+    echo
+      .map((line) => line.trim())
+      .join("")
+      .endsWith(command) ||
+    echo
+      .slice(-2)
+      .map((line) => line.trim())
+      .join(" ")
+      .endsWith(command)
+  );
+};
+
 // Only the screenshot-free pass returns these fixed, click-relative metrics.
 export function editorTimingNote(sample) {
   const seconds = (ms) => `${(ms / 1000).toFixed(3)} 秒`;
@@ -47,6 +68,26 @@ async function reportAssets(iframe) {
         view.performance.getEntriesByName(name, "mark")[0]?.startTime;
       const main = mark("code/didLoadWorkbenchMain");
       const restored = mark("code/didStartWorkbench");
+      // Observe only an attributed script evaluation, not unrelated long
+      // tasks or callbacks. Some browsers do not expose this entry.
+      const script =
+        asset === "workbench.js" &&
+        view.PerformanceObserver?.supportedEntryTypes?.includes(
+          "long-animation-frame",
+        )
+          ? view.performance
+              .getEntriesByType("long-animation-frame")
+              .flatMap((frame) => frame.scripts ?? [])
+              .find(
+                (event) =>
+                  ["module-script", "classic-script"].includes(
+                    event.invokerType,
+                  ) &&
+                  event.sourceURL === item.name &&
+                  event.executionStart > 0 &&
+                  event.startTime + event.duration >= event.executionStart,
+              )
+          : undefined;
       return {
         asset,
         transferSize,
@@ -55,6 +96,13 @@ async function reportAssets(iframe) {
         startMs: Math.round(item.startTime),
         firstByteMs: Math.round(item.responseStart),
         endMs: Math.round(item.responseEnd),
+        ...(script
+          ? {
+              evaluationMs: Math.round(
+                script.startTime + script.duration - script.executionStart,
+              ),
+            }
+          : {}),
         ...(asset === "workbench.js" && main >= item.responseEnd
           ? {
               toMainMs: Math.round(main - item.responseEnd),
@@ -356,14 +404,14 @@ export async function exerciseEditor(
       for (let attempt = 0; attempt < (workspace ? 16 : 42); attempt++) {
         await delay(attempt === 0 ? 100 : 350);
         const lines = await openBuffer();
-        const visible = (await lines.allTextContents()).map((line) =>
-          line.replaceAll("\u00a0", " ").trim(),
+        const rawLines = (await lines.allTextContents()).map((line) =>
+          line.replaceAll("\u00a0", " "),
         );
+        const visible = rawLines.map((line) => line.trim());
         const match = visible.find(
           (line, index) =>
             pattern.test(line) &&
-            (!precedingCommand ||
-              visible.slice(0, index).join("").endsWith(precedingCommand)),
+            followsCommand(rawLines, index, precedingCommand),
         );
         const observed = performance.now();
         if (!match && (attempt === 2 || attempt === 15)) {
@@ -389,7 +437,15 @@ export async function exerciseEditor(
       }
       throw new Error("Terminal output absent");
     }
+    async function focusTerminal() {
+      const input = currentTerminal.locator(".xterm-helper-textarea:focus");
+      if (!(await input.count())) {
+        await currentTerminal.locator(".xterm-screen").click();
+      }
+      await input.waitFor({ state: "attached" });
+    }
     async function command(text) {
+      await focusTerminal();
       await keyboard.type(text, { delay: 8 });
       await keyboard.press("Enter");
     }
@@ -409,10 +465,7 @@ export async function exerciseEditor(
         await keyboard.press("Escape");
         await view.waitFor({ state: "hidden" });
         if (id === "05") {
-          await currentTerminal.locator(".xterm-screen").click();
-          await currentTerminal
-            .locator(".xterm-helper-textarea:focus")
-            .waitFor({ state: "attached" });
+          await focusTerminal();
         }
       }
     }
@@ -451,6 +504,7 @@ export async function exerciseEditor(
       assert.equal((await fetch(server)).status, 200);
     }
     stage = "interrupt HTTP server";
+    await focusTerminal();
     await keyboard.press("Control+c");
     await output(/Keyboard interrupt/);
     if (workspace) {
