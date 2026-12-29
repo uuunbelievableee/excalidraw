@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { chromium } from "playwright";
@@ -15,11 +15,14 @@ import { newGrant } from "../../server/access.mjs";
 import { createGateway } from "../../server/gateway.mjs";
 
 import { editorTimingNote, exerciseEditor } from "./editor-flow.mjs";
+import { checkExport } from "./cloud-editor.mjs";
 
 let stage = "setup";
 const preview = "https://offline.daytonaproxy01.net";
 const useDefaultFolder = !process.argv.includes("--positional-folder");
 const linuxClient = process.argv.includes("--linux-client");
+const interruptView = process.argv.includes("--interrupt-terminal-read");
+assert.ok(!interruptView || linuxClient);
 
 // Keep both loopback origins in the same Chromium site. Override the platform
 // before the board or editor selects its keyboard shortcuts. The server and
@@ -149,7 +152,7 @@ async function exercise(
 ) {
   const documents = [];
   const network = { requests: 0, responses: [], sockets: 0, documents: 0 };
-  if (evidence) {
+  if (evidence || linuxClient) {
     page.on("request", (request) => {
       if (request.url() === `${origin}/api/sandbox`) {
         network.requests++;
@@ -164,7 +167,10 @@ async function exercise(
     });
   }
   page.on("response", (response) => {
-    if (evidence && response.url() === `${origin}/api/sandbox`) {
+    if (
+      (evidence || linuxClient) &&
+      response.url() === `${origin}/api/sandbox`
+    ) {
       network.responses.push(response.status());
     }
     if (
@@ -192,13 +198,53 @@ async function exercise(
   });
   let result;
   try {
+    // Local fault injection only. Dismiss exactly one palette selection
+    // during the second Python readback. Never intercept a shell command.
+    let reopenedPrompt = false;
+    let interrupted = false;
+    if (interruptView && !evidence) {
+      const press = page.keyboard.press.bind(page.keyboard);
+      page.keyboard.press = async (key, options) => {
+        if (reopenedPrompt && !interrupted && key === "Enter") {
+          const palette = page
+            .frameLocator('iframe[title="VS Code"]')
+            .locator(".quick-input-widget input:focus");
+          if (
+            (await palette.count()) &&
+            (await palette.inputValue()) === ">Open Accessible View"
+          ) {
+            interrupted = true;
+            process.stdout.write(
+              "Injected a dismissed terminal view on reopen\n",
+            );
+            return press("Escape", options);
+          }
+        }
+        return press(key, options);
+      };
+    }
     result = await exerciseEditor(page, origin, code, {
       workspace,
       evidence,
       network,
       releaseStart,
+      cloudWorkspace: linuxClient ? basename(workspace) : undefined,
+      onSample: linuxClient
+        ? (sample) => {
+            reopenedPrompt = Number.isFinite(sample.reopened?.startupMs);
+          }
+        : undefined,
       verifyRestored: true,
     });
+    if (interruptView && !evidence) {
+      assert.ok(interrupted);
+    }
+    if (linuxClient && evidence) {
+      await checkExport(page);
+      process.stdout.write(
+        "PASS simulated Linux storage and in-memory scene export\n",
+      );
+    }
   } finally {
     if (linuxClient) {
       const verified = await page
@@ -239,7 +285,10 @@ async function exercise(
 async function run(report, capture = false) {
   const start = capture ? Promise.withResolvers() : undefined;
   const root = await mkdtemp(join(tmpdir(), "l1-editor-"));
-  const workspace = join(root, "workspace");
+  const workspace = join(
+    root,
+    linuxClient ? `l1-review-${randomBytes(6).toString("hex")}` : "workspace",
+  );
   const password = randomBytes(32).toString("hex");
   let child;
   let browser;
@@ -330,6 +379,9 @@ async function main() {
       : "本机真实 code-server · 模拟 OpenLabs",
     issues: [
       "使用本机已启动的编辑器和模拟云端预览。未验证线上启动、停机恢复或真实链接过期。",
+      ...(interruptView
+        ? ["在计时轮刷新后主动取消一次辅助视图，用于检验读回中断后的恢复。"]
+        : []),
       ...(linuxClient
         ? [
             "浏览器模拟 Linux 的用户代理、平台和客户端提示。编辑器服务端和终端实际运行在 macOS。",

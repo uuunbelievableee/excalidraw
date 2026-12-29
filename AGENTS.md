@@ -25,6 +25,8 @@
 - 限时 Preview 实验必须与标准候选包隔离。部署前演练临时权限的撤销。单独批准后才可创建短期受保护应用和浏览器，先无开机预检，再由独立守卫放行。跨上下文先核对本轮 guard.lock、start.pending、result.json 与部署清理状态，已签发启动许可绝不重发。只撤掉本轮创建且项目、角色、标记完全匹配的临时资源。不要用新分享链接挤掉已有分享。区分官方自动化访问与真人分享。
 - Linux 浏览器已复现终端获焦后快捷键未调出文本，改走命令面板的 Open Accessible View。远端变更前运行 --linux-client 本机回归。首键、整行、服务端和网络计时逐段留存，不等 Python 输出才报告。失败轮次也要保留已验证数字，异常截图不重复计为功能失败。
 
+- 云端恢复旧终端可能切换活动分组。标记新终端并核实焦点，辅助视图超时只重读一次，禁止重发命令。几何验收应等待存储和实际边界稳定超过 300 毫秒保存防抖时间，再严格核对白板坐标及标识。异常记录 10 不重复计入功能失败。仅在截图轮测几何与导出。已有停机机器没有有效额度数据时拒绝恢复。
+
 # Crowdin (translations)
 
 Crowdin is the source of truth for `packages/excalidraw/locales/*.json` (except `en.json`). The GitHub integration reads `en.json` from `master` (Crowdin branch `master`, hence `-b master` on every CLI command) and pushes translations to `l10n_master`; edits committed straight to locale files are overwritten on its next sync.

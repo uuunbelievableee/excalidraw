@@ -56,6 +56,9 @@ test("report never infers success from absent evidence or a failure capture", ()
   const html = renderReport(data);
   assert.match(html, /<b>2<\/b> 未验证/);
   assert.match(html, /<b>7<\/b> 通过/);
+  assert.match(html, /<b>0<\/b> 失败/);
+  data.steps[0].status = "fail";
+  assert.match(renderReport(data), /<b>1<\/b> 失败/);
   assert.match(html, /<article id="step-10" class="fail">/);
   assert.match(html, /src="10.png"/);
   assert.doesNotMatch(html, /03\.png/);

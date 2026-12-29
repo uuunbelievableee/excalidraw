@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createSandbox, SandboxError } from "../../server/openlabs.mjs";
 
 const started = { sandbox: { state: "started" } };
-const stopped = { sandbox: { state: "stopped" } };
+const stopped = { sandbox: { state: "stopped" }, usage: { usedSeconds: 12 } };
 const ready = { exitCode: 0, result: "ready\n" };
 const needsStart = { exitCode: 0, result: "start\n" };
 const sample = {
@@ -218,7 +218,8 @@ test("missing and stopped machines start once, then poll through transitions", a
   for (const initial of [
     Response.json({ message: "missing" }, { status: 404 }),
     { sandbox: null },
-    { sandbox: { state: "stopped" } },
+    stopped,
+    { ...stopped, sandbox: { state: "archived" } },
   ]) {
     const { open, calls } = fixture(
       initial,
@@ -285,6 +286,8 @@ test("quota, capacity and failed preparation are terminal and never expose upstr
     ["unavailable", Response.json({}, { status: 404 })],
     ["unavailable", Response.json(stopped, { status: 404 })],
     ["unavailable", { sandbox: { state: 3 } }],
+    ["unavailable", { sandbox: { state: "stopped" } }],
+    ["unavailable", { sandbox: { state: "archived" } }],
     ["unavailable", { ...stopped, usage: { usedSeconds: -1 } }],
     [
       "unavailable",

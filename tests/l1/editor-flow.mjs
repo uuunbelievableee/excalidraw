@@ -232,19 +232,18 @@ export async function exerciseEditor(
     if (cloudWorkspace) {
       // Refuse even an empty existing tab. The destination is also checked on
       // the exact Monaco model before the first key is sent.
-      assert.equal(
-        await files.first().getByText(fileName, { exact: true }).count(),
-        0,
-      );
-      assert.equal(
-        await iframe
-          .locator(`.monaco-editor[data-uri$="/${fileName}"]`)
-          .count(),
-        0,
-      );
+      const [existingFiles, existingTabs] = await Promise.all([
+        files.first().getByText(fileName, { exact: true }).count(),
+        iframe.locator(`.monaco-editor[data-uri$="/${fileName}"]`).count(),
+      ]);
+      assert.equal(existingFiles, 0);
+      assert.equal(existingTabs, 0);
+      record(sample, { checkedMs: elapsed(click) });
     }
     await files.first().hover();
+    record(sample, { hoverMs: elapsed(click) });
     await iframe.locator(".codicon-new-file").first().click();
+    record(sample, { newFileMs: elapsed(click) });
     const filename = iframe.locator(".explorer-folders-view input").first();
     await filename.fill(fileName);
     const filenameMs = elapsed(click);
@@ -354,17 +353,24 @@ export async function exerciseEditor(
     async function terminal(from, target) {
       // Open a new shell even if a previous terminal has been restored.
       const terminals = iframe.locator(".xterm");
-      const previousCount = await terminals.count();
+      // Reconnection can insert a restored shell before the active one.
+      // Keep the new, focused terminal's identity instead of a list index.
+      await terminals.evaluateAll((nodes) => {
+        for (const node of nodes) {
+          node.setAttribute("data-l1-terminal", "restored");
+        }
+      });
       const shortcutMs = elapsed(from);
       record(target, { shortcutMs });
       await keyboard.press("Control+Shift+Backquote");
-      const term = terminals.nth(previousCount);
-      currentTerminal = term;
-      await term.waitFor();
-      await term.locator(".xterm-screen").click();
-      await term
-        .locator(".xterm-helper-textarea:focus")
-        .waitFor({ state: "attached" });
+      const term = iframe.locator(
+        ".xterm:not([data-l1-terminal]):has(.xterm-helper-textarea:focus)",
+      );
+      await term.evaluate((node) =>
+        node.setAttribute("data-l1-terminal", "current"),
+      );
+      currentTerminal = iframe.locator('.xterm[data-l1-terminal="current"]');
+      await focusTerminal();
       const terminalFocusMs = elapsed(from);
       record(target, { terminalFocusMs });
       // Remote shells can still be booting when xterm has keyboard focus.
@@ -378,25 +384,49 @@ export async function exerciseEditor(
       );
       return { shortcutMs, terminalFocusMs, promptMs, startupMs };
     }
-    async function openBuffer() {
+    async function palette(title) {
+      await keyboard.press("F1");
+      const box = iframe.locator(".quick-input-widget input:focus").first();
+      await box.waitFor({ timeout: 3500 });
+      await box.fill(`>${title}`);
+      await iframe
+        .locator(".quick-input-list .monaco-list-row.focused")
+        .filter({ hasText: title })
+        .first()
+        .waitFor({ timeout: 3500 });
+      await keyboard.press("Enter");
+    }
+    async function requestBuffer() {
       const lines = iframe.locator(".accessible-view .view-line");
       if (linuxClient) {
         // Avoid a platform shortcut which may be consumed by the terminal.
-        await keyboard.press("F1");
-        const box = iframe.locator(".quick-input-widget input:focus").first();
-        await box.waitFor({ timeout: 3500 });
-        await box.fill(">Open Accessible View");
-        await iframe
-          .locator(".quick-input-list .monaco-list-row.focused")
-          .filter({ hasText: "Open Accessible View" })
-          .first()
-          .waitFor({ timeout: 3500 });
-        await keyboard.press("Enter");
+        await palette("Open Accessible View");
       } else {
         await keyboard.press("Alt+F2");
       }
       await lines.first().waitFor({ timeout: 4500 });
       return lines;
+    }
+    async function openBuffer() {
+      try {
+        return await requestBuffer();
+      } catch (error) {
+        if (!linuxClient || error.name !== "TimeoutError") {
+          throw error;
+        }
+        // An output update can dismiss the palette or its accessible view.
+        // Retry the read only, in the same shell. Never replay any command.
+        const overlay = iframe
+          .locator(".quick-input-widget:visible, .accessible-view:visible")
+          .first();
+        if (await overlay.isVisible()) {
+          await keyboard.press("Escape");
+          await overlay.waitFor({ state: "hidden", timeout: 2000 });
+        }
+        await focusTerminal();
+        process.stdout.write("Retrying terminal view read once\n");
+        return requestBuffer();
+      }
     }
     // Read the terminal through VS Code's built-in Accessible View. This also
     // works with the default GPU renderer and without changing user settings.
@@ -439,8 +469,24 @@ export async function exerciseEditor(
     }
     async function focusTerminal() {
       const input = currentTerminal.locator(".xterm-helper-textarea:focus");
+      const screen = currentTerminal.locator(".xterm-screen");
+      // A late session restore can select another group. Find the marked
+      // shell through VS Code's UI. Never type or accept output in a substitute.
+      if (!(await screen.isVisible())) {
+        const groups = await iframe.locator(".xterm").count();
+        for (let i = 0; i < Math.min(groups, 5); i++) {
+          assert.equal(await currentTerminal.count(), 1);
+          await palette("Focus Next Terminal Group");
+          await delay(150);
+          if (await screen.isVisible()) {
+            process.stdout.write("Reselected the original terminal group\n");
+            break;
+          }
+        }
+        assert.ok(await screen.isVisible());
+      }
       if (!(await input.count())) {
-        await currentTerminal.locator(".xterm-screen").click();
+        await screen.click();
       }
       await input.waitFor({ state: "attached" });
     }
@@ -589,7 +635,9 @@ export async function exerciseEditor(
       record(reopened, { asset: await reportAssets(iframe) });
     }
     await terminal(start, reopened);
+    stage = "reopened Python command";
     await command(`python3 ${fileName}`);
+    stage = "reopened Python readback";
     await output(/^hello$/, `python3 ${fileName}`);
     reopened.outputMs = elapsed(start);
     await terminalShot(

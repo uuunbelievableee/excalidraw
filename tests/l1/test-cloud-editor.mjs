@@ -116,6 +116,9 @@ test("the cloud report separates actual keys, the historical readback and unavai
     submitMs: 230,
     workbenchMs: 11100,
     treeMs: 11200,
+    checkedMs: 11202,
+    hoverMs: 11233,
+    newFileMs: 11342,
     filenameMs: 11450,
     focusMs: 12100,
     keySentMs: 12101,
@@ -149,6 +152,10 @@ test("the cloud report separates actual keys, the historical readback and unavai
   };
   const note = cloudTimingNote(sample, network);
   assert.match(note, /首键 p 回读 12\.117 秒，整行回读 12\.231 秒/);
+  assert.match(
+    note,
+    /查重完成 11\.202 秒，文件树悬停 11\.233 秒，点击新建 11\.342 秒/,
+  );
   assert.match(note, /原文件读回 6\.100 秒，实键输入 6\.250 秒/);
   assert.match(note, /本轮减少 13\.004 秒/);
   assert.match(note, /单独归因的主脚本执行 0\.181 秒/);

@@ -100,7 +100,10 @@ export function renderReport(data) {
     : "fail";
   const goal = { untested: "未测量", pass: "达标", fail: "未达标" }[outcome];
   const counts = Object.entries(labels).map(([status, label]) => {
-    const count = steps.filter((step) => step.status === status).length;
+    // Step 10 documents a failure already counted against its action.
+    const count = steps.filter(
+      (step) => step.id !== "10" && step.status === status,
+    ).length;
     return `<li class="${status}"><b>${count}</b> ${label}</li>`;
   });
   const nav = steps.map(
@@ -131,8 +134,13 @@ export function renderReport(data) {
   </header>
   <div class="summary">
     <section>
-      <h2>阶段结果</h2>
+      <h2>功能步骤 01–09</h2>
       <ul class="counts">${counts.join("")}</ul>
+      ${
+        steps[9].status === "fail"
+          ? '<p><a href="#step-10">查看异常现场</a>，异常记录不重复计入功能失败。</p>'
+          : ""
+      }
     </section>
     <section class="${outcome}">
       <h2>启动目标 ≤ 30 秒</h2>

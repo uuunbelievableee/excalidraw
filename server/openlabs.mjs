@@ -352,6 +352,11 @@ export function createSandbox({
           throw new SandboxError("unavailable");
         }
         if (offline && !startRequested) {
+          // A missing machine can have no usage record. Never resume an
+          // existing machine without first checking its daily allowance.
+          if (state !== "deleted" && usage === undefined) {
+            throw new SandboxError("unavailable");
+          }
           if (review) {
             if (
               attempted ||

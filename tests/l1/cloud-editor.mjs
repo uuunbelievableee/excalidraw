@@ -174,6 +174,9 @@ function cleanSample(value, reopened = false) {
     "submitMs",
     "workbenchMs",
     "treeMs",
+    "checkedMs",
+    "hoverMs",
+    "newFileMs",
     "filenameMs",
     "focusMs",
     "keySentMs",
@@ -325,9 +328,13 @@ export function cloudTimingNote(value, observed) {
     )}。`,
     `工作台可见 ${seconds(sample.workbenchMs)}，文件树可见 ${seconds(
       sample.treeMs,
-    )}，提交文件名 ${seconds(sample.filenameMs)}，目标编辑器获焦 ${seconds(
-      sample.focusMs,
-    )}，发送首键 ${seconds(sample.keySentMs)}。`,
+    )}，查重完成 ${seconds(sample.checkedMs)}，文件树悬停 ${seconds(
+      sample.hoverMs,
+    )}，点击新建 ${seconds(sample.newFileMs)}，填好文件名 ${seconds(
+      sample.filenameMs,
+    )}，目标编辑器获焦 ${seconds(sample.focusMs)}，发送首键 ${seconds(
+      sample.keySentMs,
+    )}。`,
     `新终端快捷键 ${seconds(sample.shortcutMs)}，终端获焦 ${seconds(
       sample.terminalFocusMs,
     )}，匹配提示符 ${seconds(sample.promptMs)}。`,
@@ -469,7 +476,11 @@ export async function checkExport(page) {
     return state;
   });
   try {
-    await page.keyboard.press("ControlOrMeta+Shift+s");
+    await page.keyboard.press(
+      process.argv.includes("--linux-client")
+        ? "Control+Shift+s"
+        : "ControlOrMeta+Shift+s",
+    );
     await page.waitForFunction((status) => status.done, state, {
       timeout: 10000,
     });
