@@ -1,6 +1,6 @@
 # AI Builder L1 验收与性能报告
 
-2026-12-29。本地代码检查点 `76db5bfc`，原始基线 `4a12effe`。验证环境为 macOS arm64、Chrome、Node 24.14.1、Yarn 1.22.22、本机 Python 3 和官方 code-server 4.146.0。平台访问、正式部署和学员亲验待授权后补充。
+2026-12-29。本地代码检查点 `f214805a`，原始基线 `4a12effe`。验证环境为 macOS arm64、Chrome、Node 24.14.1、Yarn 1.22.22、本机 Python 3 和官方 code-server 4.146.0。平台访问、正式部署和学员亲验待补充。
 
 ## 本地实测
 
