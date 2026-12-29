@@ -3,6 +3,17 @@
 - For new DOM/browser API usage, use `app.ownerDocument` and `app.ownerWindow` instead of globals; without `app`, derive them from the mounted node's `ownerDocument` and its `defaultView`.
 - When overriding properties of an existing type, prefer `Merge<Base, Overrides>` from `@excalidraw/common/utility-types` over `Omit<Base, keyof Overrides> & Overrides`.
 
+## AI Builder L1 独立开发
+
+- 本次仅在 `excalidraw-l1-redo` 的 `learn/l1-redo-20261229` 分支，从 `4a12effe9a774816dcdaf2cd9d40adf3c246c9b5` 推进。保留既有项目、分支、标签和部署，不查阅或移植旧实验。课程原文、补充邮件和仓库基线说明在 `~/Downloads/L1-Restart/materials/`。
+- 目标为可独立评审的 Excalidraw 白板。授权用户点击 Vs 后，由 Vercel 函数按需创建或恢复 OpenLabs 沙箱里的 code-server。授权会话可复用，正式运行独立于开发者设备、会话和手工时间窗口。首选课程资源，保持单机和原生保存格式。
+- 本地开发、依赖、模拟、回归、文档与本分支本地提交已获授权。触发真实云端实验前，集中说明假设、权限、预算、时间、独立截止停机、检查指标并取得当次明确授权。先核实机器没有他人使用。结束时保留文件停机、回查状态并记录用量。旧授权不延续。上线、推送、发布标签、删除、付费、改动既有远端或不可逆操作需另获明确授权。
+- 服务端限定来源、会话、操作、端口和预览主机。打开、导入、恢复白板均不能自行开机。临时预览地址只在运行时使用。密钥、密码、认证头、会话、完整签名链接不得进入仓库、日志、聊天、截图或存档。排查使用脱敏状态和计时，避免倾印环境或原始响应。
+- 每轮先写出可验证的假设并优先程序化本地复现，定位根因再做最小修正。同一问题三次连续失败后重新评估。保留已验证基线。使用隔离浏览器会话，构建产物与源码检查分开进行。
+- 验收需在最终 `*.builder.openlabs.live` 地址确认白板与按钮、点击到实际键盘输入和终端可操作 ≤30 秒、移动与缩放、保存并执行 hello.py、Ctrl+C 中断服务、刷新后元素与文件恢复、预览过期可恢复。冷安装、停机恢复、热启动分开记录。另检授权拒绝、连续点击、额度、空闲停机和开发者设备离线。模拟、真实和学员亲验分别标记。
+- 恢复顺序为本文件 → WORK-STATE.md → 核对分支、HEAD、工作树、在跑资源及授权 → 按需查 L1-TASK-LOG.md 和源码。实况优先，继续未完成步骤。重要决策、故障、阶段、检查点、实验前后、长耗时操作前及暂停或压缩前更新存档。WORK-STATE.md 覆盖写入，原则上 1500 字以内。L1-TASK-LOG.md 追加决策、证据、问题与评审。快照记录最近代码提交，并用 `git rev-parse HEAD` 核实后续记录提交，避免哈希自引用。
+- 在授权范围内自主推进。仅重大里程碑、登录或授权、实质阻塞、重大取舍和人工验收集中通知学员。交付物含源码、仓库与发布标签、线上地址、评审入口、任务记录、验收与性能报告、部署/使用/恢复说明及已知限制。
+
 # Crowdin (translations)
 
 Crowdin is the source of truth for `packages/excalidraw/locales/*.json` (except `en.json`). The GitHub integration reads `en.json` from `master` (Crowdin branch `master`, hence `-b master` on every CLI command) and pushes translations to `l10n_master`; edits committed straight to locale files are overwritten on its next sync.
