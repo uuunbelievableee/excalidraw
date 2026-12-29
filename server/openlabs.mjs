@@ -55,6 +55,7 @@ if healthy():
     raise SystemExit(0)
 with (root / "install.lock").open("a") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
+    installed = False
     # Keep the editing area usable inside a whiteboard. Preserve user edits.
     settings = profile / "User/settings.json"
     settings.parent.mkdir(parents=True, exist_ok=True)
@@ -75,7 +76,8 @@ with (root / "install.lock").open("a") as lock:
                     raise SystemExit(1)
             subprocess.run(["tar", "-xzf", archive, "-C", staging], check=True)
             (Path(staging) / "${release}").rename(root / "${release}")
-print("start")
+            installed = True
+print("installed" if installed else "start")
 '`;
 
 // Keep the lock in the supervisor, so editor subprocesses cannot inherit it.
@@ -131,13 +133,17 @@ function preview({ url, expiresAt, port: previewPort }) {
   return { url: target.href, expiresAt: new Date(expiration).toISOString() };
 }
 
-async function openEditor(request) {
+async function openEditor(request, observe) {
   const check = await request("/exec", { command: prepare, timeout: 45 });
   const state = check.result?.trim();
-  if (check.exitCode !== 0 || !["ready", "start"].includes(state)) {
+  if (
+    check.exitCode !== 0 ||
+    !["ready", "start", "installed"].includes(state)
+  ) {
     throw new SandboxError("unavailable");
   }
-  if (state === "start") {
+  observe?.(state);
+  if (state !== "ready") {
     await request("/exec", { command: launch, background: true });
     const ready = await request("/exec", {
       command: waitForEditor,
@@ -157,10 +163,12 @@ export function createSandbox({
   fetchImpl = fetch,
   timeoutMs = 50000,
   pollMs = 750,
+  observe,
 }) {
   let pending;
 
   async function open() {
+    observe?.("request");
     const signal = AbortSignal.timeout(timeoutMs);
     async function request(path = "", body) {
       signal.throwIfAborted();
@@ -199,7 +207,10 @@ export function createSandbox({
         const state = sandbox === null ? "deleted" : sandbox.state;
         if (state === "started") {
           startRequested = false;
-          return await openEditor(request);
+          observe?.("machine-ready");
+          const result = await openEditor(request, observe);
+          observe?.("preview-ready");
+          return result;
         }
         if (!state || state === "error" || state === "build_failed") {
           throw new SandboxError("unavailable");
@@ -209,6 +220,7 @@ export function createSandbox({
           ["deleted", "stopped", "archived"].includes(state)
         ) {
           startRequested = true;
+          observe?.(state === "deleted" ? "create" : "resume");
           await request("", {});
         }
       } catch (error) {

@@ -1,14 +1,24 @@
 // Local experiment only. The deployed function never imports this module.
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { createGateway } from "../../server/gateway.mjs";
 import { createSandbox } from "../../server/openlabs.mjs";
 
+const refused = new Set([400, 401, 403, 404, 405, 409, 429, 503]);
+
 export function guardedFetch(directory, transport = fetch) {
   const ready = join(directory, "ready.json");
   const marker = join(directory, "start.requested");
+  const pending = join(directory, "start.pending");
+  const uncertain = join(directory, "start.uncertain");
   function remaining() {
     const { pid, deadlineMs } = JSON.parse(readFileSync(ready, "utf8"));
     if (
@@ -26,22 +36,48 @@ export function guardedFetch(directory, transport = fetch) {
     return ms;
   }
 
-  return async (url, options) => {
-    const start = options.method === "POST" && url.endsWith("/sandbox");
-    if (start) {
-      if (remaining() < 30000) {
-        throw new Error("Insufficient experiment time");
-      }
-      // Record intent before the last check so concurrent shutdown sees it.
-      writeFileSync(marker, "", { flag: "a", mode: 0o600 });
-    } else if (options.method !== "GET" && !existsSync(marker)) {
-      throw new Error("Not started by this experiment");
-    }
+  function guardedOptions(options) {
     const signal = AbortSignal.any([
       options.signal,
       AbortSignal.timeout(remaining()),
     ]);
-    return transport(url, { ...options, signal });
+    signal.throwIfAborted();
+    return { ...options, signal };
+  }
+
+  return async (url, options) => {
+    if (options.method !== "POST" || !url.endsWith("/sandbox")) {
+      if (options.method !== "GET" && !existsSync(marker)) {
+        throw new Error("Not started by this experiment");
+      }
+      return transport(url, guardedOptions(options));
+    }
+
+    if (remaining() < 30000) {
+      throw new Error("Insufficient experiment time");
+    }
+    // The guard can see a pending request even if this process exits.
+    // Never overwrite another attempt or a previously accepted start.
+    writeFileSync(pending, "", { flag: "wx", mode: 0o600 });
+    let record;
+    try {
+      const request = guardedOptions(options);
+      // A lost response requires a shutdown check but cannot authorize exec.
+      record = uncertain;
+      const response = await transport(url, request);
+      if (response.ok) {
+        record = marker;
+      } else if (refused.has(response.status)) {
+        record = undefined;
+      }
+      return response;
+    } finally {
+      if (record) {
+        renameSync(pending, record);
+      } else {
+        unlinkSync(pending);
+      }
+    }
   };
 }
 
@@ -52,7 +88,20 @@ async function main() {
     throw new Error("Missing experiment configuration");
   }
   const { serve } = await import("./serve.mjs");
-  const start = createSandbox({ token, fetchImpl: guardedFetch(directory) });
+  let began;
+  const start = createSandbox({
+    token,
+    fetchImpl: guardedFetch(directory),
+    observe(phase) {
+      if (phase === "request") {
+        began = performance.now();
+      }
+      // Fixed phase labels and relative time only, never request/response data.
+      process.stdout.write(
+        `Experiment ${phase} +${Math.round(performance.now() - began)}ms\n`,
+      );
+    },
+  });
   const server = await serve(
     (origin) =>
       createGateway(
@@ -65,6 +114,16 @@ async function main() {
       ),
     43173,
   );
+  // Let an in-flight start report a refusal while the guard revokes access.
+  function shutdown() {
+    if (!existsSync(join(directory, "start.pending"))) {
+      process.exit(0);
+    }
+    server.close();
+  }
+  for (const event of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    process.on(event, shutdown);
+  }
   process.stdout.write(`Local experiment: ${server.origin}\n`);
 }
 

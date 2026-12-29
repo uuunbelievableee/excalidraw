@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,6 +13,8 @@ import { chromium } from "playwright";
 import { serve } from "../../scripts/l1/serve.mjs";
 import { newGrant } from "../../server/access.mjs";
 import { createGateway } from "../../server/gateway.mjs";
+
+import { exerciseEditor } from "./editor-flow.mjs";
 
 let stage = "setup";
 const preview = "https://offline.daytonaproxy01.net";
@@ -35,10 +37,6 @@ async function launch(root, password, workspace) {
       "terminal.integrated.profiles.osx": {
         L1: { path: "/bin/bash", args: ["--noprofile", "--norc"] },
       },
-      "terminal.integrated.shellIntegration.enabled": false,
-      "terminal.integrated.enablePersistentSessions": false,
-      "terminal.integrated.gpuAcceleration": "off",
-      "editor.accessibilitySupport": "on",
       "editor.quickSuggestions": false,
       "editor.minimap.enabled": false,
       "git.enabled": false,
@@ -112,112 +110,7 @@ async function exercise(page, origin, address, workspace, code) {
     }
     return route.abort();
   });
-  page.setDefaultTimeout(12500);
-  const button = page.getByTestId("toolbar-vscode");
-  const iframe = page.frameLocator('iframe[title="VS Code"]');
-  const files = iframe.locator(".explorer-folders-view .monaco-list");
-  const keyboard = page.keyboard;
-  stage = "enrollment";
-  await page.goto(origin, { waitUntil: "domcontentloaded" });
-  await button.click();
-  const input = page.getByTestId("vscode-access-code");
-  await input.fill(code);
-  await input.press("Enter");
-  stage = "workbench";
-  await iframe.locator(".monaco-workbench").waitFor({ timeout: 30000 });
-  await files.first().waitFor();
-  stage = "create hello.py";
-  await files.first().hover();
-  await iframe.locator(".codicon-new-file").first().click();
-  const filename = iframe.locator(".explorer-folders-view input").first();
-  await filename.fill("hello.py");
-  await filename.press("Enter");
-  stage = "save Python file";
-  const editor = iframe.locator(".editor-instance .monaco-editor").first();
-  await editor.waitFor();
-  await iframe
-    .locator(".editor-instance .monaco-editor.focused")
-    .first()
-    .waitFor();
-  await keyboard.insertText('print("hello")');
-  await keyboard.press("Meta+s");
-  const file = join(workspace, "hello.py");
-  for (let n = 0; n < 50; n++) {
-    if (
-      (await readFile(file, "utf8").catch(() => "")).trim() === 'print("hello")'
-    ) {
-      break;
-    }
-    await delay(100);
-  }
-  assert.ok((await readFile(file, "utf8")).trim() === 'print("hello")');
-  process.stdout.write("PASS file created and saved in embedded VS Code\n");
-  async function terminal() {
-    const term = iframe.locator(".xterm").last();
-    if (!(await term.isVisible())) {
-      await keyboard.press("Control+Backquote");
-    }
-    await term.waitFor();
-    const rows = term.locator(".xterm-accessibility-tree");
-    await rows
-      .getByText(/bash.*\$/)
-      .first()
-      .waitFor({ state: "attached" });
-    await term.locator(".xterm-screen").click();
-    await term
-      .locator(".xterm-helper-textarea:focus")
-      .waitFor({ state: "attached" });
-    return rows;
-  }
-  async function command(text) {
-    await keyboard.type(text, { delay: 8 });
-    await keyboard.press("Enter");
-  }
-  stage = "open terminal";
-  const rows = await terminal();
-  stage = "execute Python";
-  await command("python3 hello.py");
-  await rows
-    .getByText("hello", { exact: true })
-    .first()
-    .waitFor({ state: "attached" });
-  stage = "start HTTP server";
-  await command("python3 -m http.server 0 --bind 127.0.0.1");
-  await rows
-    .getByText(/Serving HTTP on/)
-    .first()
-    .waitFor({ state: "attached" });
-  const match = (await rows.innerText()).match(/port (\d+)/);
-  assert.ok(match);
-  const server = `http://127.0.0.1:${match[1]}/hello.py`;
-  assert.equal((await fetch(server)).status, 200);
-  stage = "interrupt HTTP server";
-  await keyboard.press("Control+c");
-  await rows
-    .getByText(/Keyboard interrupt/)
-    .first()
-    .waitFor({ state: "attached" });
-  await assert.rejects(fetch(server));
-  process.stdout.write("PASS Python stdout, HTTP listener and Ctrl+C\n");
-  stage = "reopen";
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByTestId("vscode-open").waitFor();
-  const start = performance.now();
-  await button.click();
-  await iframe.locator(".monaco-workbench").waitFor({ timeout: 30000 });
-  await iframe.getByText("hello.py", { exact: true }).first().dblclick();
-  await editor.waitFor();
-  await editor.click({ position: { x: 90, y: 90 } });
-  const again = await terminal();
-  await command("python3 hello.py");
-  await again
-    .getByText("hello", { exact: true })
-    .first()
-    .waitFor({ state: "attached" });
-  const elapsed = Math.round(performance.now() - start);
-  process.stdout.write(
-    `PASS local reload to second Python output in ${elapsed}ms\n`,
-  );
+  await exerciseEditor(page, origin, code, { workspace });
 }
 
 async function main() {
@@ -266,6 +159,7 @@ async function main() {
       maxRedirects: 0,
     });
     assert.ok(login.status() === 302);
+    stage = "editor";
     await exercise(page, board.origin, address, workspace, grant.code);
   } finally {
     await browser?.close();
@@ -283,8 +177,9 @@ main().catch((error) => {
   console.error(
     "FAIL",
     stage,
-    error.name,
-    error.stack?.split("\n").find((line) => line.includes("local-editor.mjs:")),
+    stage === "editor" && error.message?.startsWith("Failed during ")
+      ? error.message
+      : error.name,
   );
   process.exitCode = 1;
 });

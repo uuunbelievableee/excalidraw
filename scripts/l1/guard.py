@@ -12,6 +12,8 @@ import time
 
 API = "/api/builder-sandbox/v1/sandbox"
 MAX_SECONDS = 900
+START_GRACE = 55  # The request may still be in flight for up to 50 seconds.
+CLOSE_BUDGET = 90  # Leave room for final HTTP timeouts in the 120s reserve.
 OFFLINE = {"absent", "stopped"}
 REQUEST_ERRORS = (OSError, HTTPException, ValueError)
 
@@ -60,17 +62,44 @@ class OpenLabs:
         self._request(stop=True)
 
 
-def stop_and_verify(client):
-    # A start may have crossed the wire just before the local gate closed.
-    # Poll through that race even when the first response is stopped or 404.
-    closing_at = time.monotonic()
+def grace_end(started_at):
+    age = max(0, time.time() - started_at)
+    return time.monotonic() + max(0, START_GRACE - age)
+
+
+def last_start(directory):
+    def modified(path):
+        try:
+            return path.stat().st_mtime
+        except FileNotFoundError:
+            return 0
+
+    # After revocation an in-flight attempt can still be explicitly refused.
+    # A crashed launcher leaves start.pending behind for conservative cleanup.
+    pending = directory / "start.pending"
+    issued = modified(pending)
+    if issued:
+        wait_until = grace_end(issued)
+        while pending.exists() and time.monotonic() < wait_until:
+            time.sleep(0.25)
+    # Check pending first. The launcher atomically renames it to a result file.
+    return max(
+        modified(pending),
+        modified(directory / "start.requested"),
+        modified(directory / "start.uncertain"),
+    )
+
+
+def stop_and_verify(client, started_at, cutoff):
+    # A normal, long-running experiment only needs two consecutive reads.
+    verify_after = grace_end(started_at)
     offline_reads = 0
-    while time.monotonic() - closing_at < 60:
+    while time.monotonic() < cutoff:
         try:
             state, usage = client.status()
             if state in OFFLINE:
                 offline_reads += 1
-                if offline_reads >= 2 and time.monotonic() - closing_at >= 30:
+                if offline_reads >= 2 and time.monotonic() >= verify_after:
                     return usage
             else:
                 offline_reads = 0
@@ -117,8 +146,10 @@ def supervise(client, directory, seconds, cancelled):
         try:
             ready.unlink(missing_ok=True)
         finally:
-            if (directory / "start.requested").exists():
-                final_usage = stop_and_verify(client)
+            cutoff = time.monotonic() + CLOSE_BUDGET
+            started_at = last_start(directory)
+            if started_at:
+                final_usage = stop_and_verify(client, started_at, cutoff)
                 print(f"Stop verified. Usage in seconds: {initial_usage} -> {final_usage}")
             else:
                 print("No local start requested. No stop sent.")

@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+import warnings
 
 from scripts.l1 import lab
 
@@ -29,11 +30,25 @@ class LabTests(unittest.TestCase):
         self.assertEqual(self.popen.call_count, 2)
         self.assertTrue(self.popen.call_args_list[0].kwargs["start_new_session"])
 
+    def test_insecure_input_fallback_aborts_before_reading(self):
+        def fallback(prompt):
+            warnings.warn("No echo suppression", lab.getpass.GetPassWarning)
+            self.fail("Interactive fallback must not read any input")
+
+        with patch.object(lab.sys.stdin, "isatty", return_value=True), \
+             patch.object(lab.getpass, "getpass", side_effect=fallback):
+            with self.assertRaisesRegex(ValueError, "Hidden input unavailable"):
+                lab.read_token(False)
+        self.popen.assert_not_called()
+
     def test_interruption_stops_service_and_awaits_independent_guard(self):
         state = self.directory / "state"
         state.mkdir()
         ready = state / "ready.json"
         ready.touch()
+        (state / "start.pending").touch()
+        (state / "start.uncertain").touch()
+        (state / "start.requested").touch()
         self.guard.terminate.side_effect = ready.unlink
         self.popen.side_effect = [self.guard, Mock(), self.service]
         with patch.object(lab.time, "sleep", side_effect=KeyboardInterrupt):

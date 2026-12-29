@@ -16,9 +16,11 @@ const sample = {
 
 function fixture(...responses) {
   const calls = [];
+  const phases = [];
   const open = createSandbox({
     token: "fixture",
     pollMs: 1,
+    observe: (phase) => phases.push(phase),
     fetchImpl: async (url, init) => {
       const base = "https://openlabs.live/api/builder-sandbox/v1/sandbox";
       assert.ok(url.startsWith(base));
@@ -37,8 +39,47 @@ function fixture(...responses) {
         : Response.json(next);
     },
   });
-  return { open, calls };
+  return { open, calls, phases };
 }
+
+test("experiment timings distinguish installation, resume and reuse with fixed phase names", async () => {
+  const stopped = { sandbox: { state: "stopped" } };
+  const launch = [{ pid: 1 }, { exitCode: 0 }, sample];
+  const { open, phases } = fixture(
+    { sandbox: null },
+    {},
+    started,
+    { exitCode: 0, result: "installed\n" },
+    ...launch,
+    stopped,
+    {},
+    started,
+    needsStart,
+    ...launch,
+    started,
+    ready,
+    sample,
+  );
+  await open();
+  await open();
+  await open();
+  assert.deepEqual(phases, [
+    "request",
+    "create",
+    "machine-ready",
+    "installed",
+    "preview-ready",
+    "request",
+    "resume",
+    "machine-ready",
+    "start",
+    "preview-ready",
+    "request",
+    "machine-ready",
+    "ready",
+    "preview-ready",
+  ]);
+});
 
 test("concurrent opens share the hot path and later opens renew the preview", async () => {
   const { open, calls } = fixture(
@@ -213,6 +254,8 @@ test("fixed Linux commands verify the archive, reuse installs and lock the servi
       "-c",
       `
 import fcntl, json, shlex, sys, tempfile
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -244,12 +287,16 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_val
     assert run.call_count == 1 and not server.exists()
     with patch("hashlib.file_digest") as digest:
         digest.return_value.hexdigest.return_value = "cf7e82ca5fe1df664d43a43d900c3c9710f8f3403a5e8d0e18f6a12d10d7401b"
-        exec(prepare, {})
+        with redirect_stdout(StringIO()) as console:
+            exec(prepare, {})
+        assert console.getvalue().strip() == "installed"
     assert run.call_count == 3 and server.is_file()
     settings = root / "profile/User/settings.json"
     assert json.loads(settings.read_text())["workbench.secondarySideBar.defaultVisibility"] == "hidden"
     settings.write_text("{}")
-    exec(prepare, {})
+    with redirect_stdout(StringIO()) as console:
+        exec(prepare, {})
+    assert console.getvalue().strip() == "start"
     assert settings.read_text() == "{}"
     assert run.call_count == 3
     exec(launch, {})

@@ -168,7 +168,7 @@ test("a transient upstream error preserves enrollment and never reflects interna
   assert.deepEqual(await denied.json(), { error: "quota" });
 });
 
-test("local experiment requires a live guard, records intent, and fails closed on cutoff", async (t) => {
+function experiment(t, transport) {
   const dir = mkdtempSync(join(tmpdir(), "l1-guard-test-"));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   const file = join(dir, "ready.json");
@@ -177,23 +177,92 @@ test("local experiment requires a live guard, records intent, and fails closed o
       file,
       JSON.stringify({ pid: process.pid, deadlineMs: Date.now() + duration }),
     );
-  let calls = 0;
-  const guarded = guardedFetch(dir, () => {
-    calls++;
-  });
-  const open = () =>
-    guarded("https://example.invalid/sandbox", {
+  const guarded = guardedFetch(dir, transport);
+  const post = (path) =>
+    guarded(`https://example.invalid/sandbox${path}`, {
       method: "POST",
       signal: AbortSignal.timeout(500),
     });
+  return {
+    open: () => post(""),
+    exec: () => post("/exec"),
+    marked: (name) => existsSync(join(dir, `start.${name}`)),
+    setReady,
+  };
+}
+
+test("local experiment requires a live guard, records intent, and fails closed on cutoff", async (t) => {
+  let calls = 0;
+  const { open, setReady, marked } = experiment(t, () => {
+    calls++;
+    return new Response();
+  });
   await assert.rejects(open);
   setReady(1000);
   await assert.rejects(open);
   assert.equal(calls, 0);
   setReady(60000);
   await open();
-  assert.ok(existsSync(join(dir, "start.requested")));
+  assert.ok(marked("requested"));
   setReady(-1);
   await assert.rejects(open);
   assert.equal(calls, 1);
+});
+
+test("a refused experiment start gives no control over another machine", async (t) => {
+  for (const status of [401, 403, 404, 409, 429, 503]) {
+    const { open, exec, setReady, marked } = experiment(
+      t,
+      () => new Response(null, { status }),
+    );
+    setReady(60000);
+    assert.equal((await open()).status, status);
+    assert.ok(
+      !marked("requested") && !marked("pending") && !marked("uncertain"),
+    );
+    await assert.rejects(exec, /Not started/);
+  }
+});
+
+test("an interrupted attempt permits shutdown checks only", async (t) => {
+  const { open, exec, setReady, marked } = experiment(t, () => {
+    throw new Error("Lost response");
+  });
+  setReady(60000);
+  await assert.rejects(open, /Lost response/);
+  assert.ok(marked("uncertain") && !marked("pending"));
+  await assert.rejects(exec, /Not started/);
+});
+
+test("an explicit refusal after cutoff removes the pending shutdown claim", async (t) => {
+  const { open, setReady, marked } = experiment(t, async () => {
+    setReady(-1);
+    return new Response(null, { status: 409 });
+  });
+  setReady(60000);
+  assert.equal((await open()).status, 409);
+  assert.ok(!marked("pending") && !marked("requested") && !marked("uncertain"));
+});
+
+test("overlapping starts and a later refusal cannot erase prior ownership", async (t) => {
+  let accept;
+  const first = new Promise((resolve) => {
+    accept = resolve;
+  });
+  let calls = 0;
+  const { open, exec, setReady, marked } = experiment(t, () => {
+    calls++;
+    return calls === 1 ? first : new Response(null, { status: 409 });
+  });
+  setReady(60000);
+  const starting = open();
+  assert.ok(marked("pending"));
+  await assert.rejects(open, { code: "EEXIST" });
+  await assert.rejects(exec, /Not started/);
+  assert.equal(calls, 1);
+  accept(new Response());
+  await starting;
+  await open();
+  assert.ok(marked("requested") && !marked("pending"));
+  assert.equal((await exec()).status, 409);
 });

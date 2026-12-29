@@ -21,11 +21,19 @@ class GuardTests(unittest.TestCase):
         self.out = self.enterContext(redirect_stdout(StringIO()))
         self.directory = MagicMock()
         self.ready, self.pending, self.marker = Mock(), Mock(), Mock()
+        self.inflight, self.uncertain = Mock(), Mock()
         self.directory.__truediv__.side_effect = {
             "ready.json": self.ready, "ready.tmp": self.pending,
             "start.requested": self.marker,
+            "start.pending": self.inflight,
+            "start.uncertain": self.uncertain,
         }.__getitem__
-        self.marker.exists.return_value = False
+        for record in (self.marker, self.inflight, self.uncertain):
+            record.stat.side_effect = FileNotFoundError
+
+    def mark(self, record, issued_at=0):
+        record.stat.side_effect = None
+        record.stat.return_value.st_mtime = 10000 + issued_at
 
     def advance(self, seconds):
         self.now += seconds
@@ -73,7 +81,7 @@ class GuardTests(unittest.TestCase):
         self.pending.replace.assert_not_called()
 
     def test_early_close_revokes_first_then_stops_late_start_and_verifies(self):
-        self.marker.exists.return_value = True
+        self.mark(self.marker)
         self.client.status.side_effect = [
             ("absent", 0),
             ("absent", 0),
@@ -83,7 +91,7 @@ class GuardTests(unittest.TestCase):
             ("started", 5),
             ("started", 7),
             ("stopping", 9),
-        ] + [("stopped", 10)] * 10
+        ] + [("stopped", 10)] * 30
 
         def stop():
             self.ready.unlink.assert_called_once_with(missing_ok=True)
@@ -93,36 +101,83 @@ class GuardTests(unittest.TestCase):
         self.client.stop.side_effect = stop
         self.supervise(seconds=780, cancelled=lambda: self.now >= 1)
         self.assertEqual(self.client.stop.call_count, 2)
-        self.assertEqual(self.now, 31)
+        self.assertEqual(self.now, 55)
         self.assertIn("0 -> 10", self.out.getvalue())
 
     def test_late_second_start_during_shutdown(self):
-        self.marker.exists.return_value = True
+        self.mark(self.marker)
         self.client.status.side_effect = [
             ("stopped", 0),
             ("started", 1),
             ("stopped", 2),
             ("stopped", 2),
             ("started", 3),
-        ] + [("stopped", 4)] * 15
+        ] + [("stopped", 4)] * 30
         self.supervise()
         self.assertEqual(self.client.stop.call_count, 2)
         self.assertIn("0 -> 4", self.out.getvalue())
 
     def test_requested_start_that_never_happens(self):
-        self.marker.exists.return_value = True
+        self.mark(self.uncertain)
         self.supervise()
-        self.assertGreaterEqual(self.now, 35)
+        self.assertEqual(self.now, 55)
         self.client.stop.assert_not_called()
 
+    def test_uncertain_late_start_overrides_old_success(self):
+        self.mark(self.marker)
+        self.mark(self.uncertain, issued_at=119)
+        self.client.status.side_effect = [
+            ("stopped", 0),
+            *[("stopped", 1)] * 23,
+            ("started", 2),
+            *[("stopped", 3)] * 8,
+        ]
+        self.supervise(seconds=120)
+        self.client.stop.assert_called_once()
+        self.assertEqual(self.now, 174)
+
+    def test_normal_close_has_no_unnecessary_delay(self):
+        self.mark(self.marker)
+        self.client.status.side_effect = [
+            ("stopped", 0), ("started", 120), ("stopped", 121), ("stopped", 121),
+        ]
+        self.supervise(seconds=120)
+        self.client.stop.assert_called_once()
+        self.assertEqual(self.now, 124)
+
+    def test_rejection_arriving_after_revocation_avoids_unrelated_stop(self):
+        self.mark(self.inflight)
+
+        def rejected():
+            self.ready.unlink.assert_called_once()
+            if self.now >= 6:
+                self.inflight.stat.side_effect = FileNotFoundError
+                return False
+            return True
+
+        self.inflight.exists.side_effect = rejected
+        self.client.status.side_effect = [("stopped", 0), ("started", 1)]
+        self.supervise()
+        self.client.status.assert_called_once()
+        self.client.stop.assert_not_called()
+
+    def test_crashed_launcher_pending_marker_still_stops(self):
+        self.mark(self.inflight)
+        self.client.status.side_effect = [
+            ("stopped", 0), ("started", 55), ("stopped", 56), ("stopped", 56),
+        ]
+        self.supervise()
+        self.client.stop.assert_called_once()
+        self.assertEqual(self.now, 59)
+
     def test_unverified_stop_fails_with_gate_closed(self):
-        self.marker.exists.return_value = True
-        self.client.status.side_effect = [("absent", 0), ("started", 1)] + [OSError()] * 30
+        self.mark(self.marker)
+        self.client.status.side_effect = [("absent", 0), ("started", 1)] + [OSError()] * 45
         with self.assertRaises(TimeoutError):
             self.supervise()
         self.ready.unlink.assert_called_once()
         self.client.stop.assert_called_once()
-        self.assertLessEqual(self.now, 65)
+        self.assertLessEqual(self.now, 95)
         self.assertEqual(self.out.getvalue(), "")
 
 

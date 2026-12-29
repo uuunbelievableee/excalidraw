@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,7 +19,12 @@ def read_token(mac_prompt):
     if not mac_prompt:
         if not sys.stdin.isatty():
             raise ValueError("Interactive terminal required")
-        return getpass.getpass("OpenLabs Lab Token: ").strip()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            try:
+                return getpass.getpass("OpenLabs Lab Token: ").strip()
+            except getpass.GetPassWarning:
+                raise ValueError("Hidden input unavailable") from None
     # The hidden dialog writes only to a private pipe, never the shell or logs.
     prompt = ('text returned of (display dialog "AI Builder L1 · OpenLabs Lab Token" '
               'default answer "" with hidden answer buttons {"Cancel", "OK"} '
@@ -59,9 +65,10 @@ def run(directory, token, seconds):
             guard.terminate()
         if service is not None and service.poll() is None:
             service.terminate()
-        if guard.wait(timeout=85) != 0:
+        if guard.wait(timeout=110) != 0:
             raise RuntimeError("Guard could not confirm closure")
-        (guard_dir / "start.requested").unlink(missing_ok=True)
+        for marker in ("start.requested", "start.pending", "start.uncertain"):
+            (guard_dir / marker).unlink(missing_ok=True)
         guard_dir.rmdir()
         guard_dir.parent.rmdir()
         if service is not None:
