@@ -1,11 +1,10 @@
 # L1 工作快照
 
-更新于 2026-12-29 16:21 +08:00。目标为独立完成可随时按需启动的线上白板 VS Code 并交付课程证据。
+更新于 2026-12-29 16:23 +08:00。目标是独立交付可随时开机的线上 Excalidraw 白板 VS Code、评审入口和课程证据。
 
-- 当前在 `learn/l1-redo-20261229`，HEAD 为文档和测试入口检查点 `37dc7d8a`。先读 AGENTS.md，再核对本文件与 Git 和运行实况。
-- 第一阶段已完成，原版离线安装、构建、静态检查、139 项测试、Chrome 开发和构建版画布交互均通过。证据见 L1-TASK-LOG.md 第一阶段。原版验证无需重复。
-- 已证实宿主 `renderTopLeftUI` 和自定义嵌入路径可用。场景仅保存 `#vscode` 与类型标记。点击激活后再输入，单凭 iframe load 无法确认可用。避免依赖协作右上角、放宽全局白名单或永久保存预览地址。
-- 已实现 api、server、宿主 VSCode 组件、scripts/l1 和 tests/l1。Node 授权 6 项、编排 8 项和 Python 守卫 10 项离线通过。当前生产构建和 tests/l1/browser.mjs 通过，包括点击输入、移动缩放、刷新、授权复用、过期续签、限额和撤销。恢复后快速输入落在画布的问题通过关闭视口过渡动画修正。
-- 本机集成检查点 `7940a1e2`。官方 macOS 4.146.0 在临时目录 /private/tmp/l1-verify.ye1yk1。真实本地编辑器保存、Python、Ctrl+C、刷新重连通过。代理为模拟。报告见 docs/l1/ACCEPTANCE.md 和 OPERATIONS.md。
-- 第四阶段在提交前核验。修复启动明确被拒仍有开机标记、提前结束可能漏掉迟到开机、终端回显降级。19 项 Node 与 18 项 Python 离线通过。已准备共享自动验收和阶段计时，默认终端渲染下两轮刷新到输出为 3261 和 3102 毫秒。待提交守卫、计时和自动验收、测试和存档。等待云端授权。
-- 本机开发服务和临时编辑器已退出。未查询或操作云端，实际沙箱状态未知。本地开发测试及本分支本地提交长期有效至用户变更。已请求一次限时 15 分钟实验，等待明确回复；无已生效的实验或发布授权。
+- 恢复先读 AGENTS.md 和本文件，核实 Git 与运行状态。分支 `learn/l1-redo-20261229`，原版 `4a12effe`，最新实现 `76db5bfc`。HEAD 为仅更新存档的 `docs(l1): checkpoint local acceptance pending OpenLabs approval`，用 `git rev-parse --short HEAD` 取实际哈希。无未提交业务改动。
+- 第四阶段完成。原版 139 项与画布回归已有证据，勿重复。接入后构建、类型、静态检查、39 项相关回归、`yarn test:l1` 37 项离线测试通过。证据见 L1-TASK-LOG.md、docs/l1/ACCEPTANCE.md 与 local-editor.png。
+- tests/l1/browser.mjs 模拟平台通过授权复用、输入焦点、拖动缩放、刷新恢复、过期续签、限额和撤销。tests/l1/local-editor.mjs 在本机真实 code-server 4.146.0 内保存、执行 Python，Ctrl+C 中断并验证端口关闭。默认终端下刷新再点至输出 3261/3102 毫秒。官方 macOS 程序临时目录 /private/tmp/l1-verify.ye1yk1。预览为模拟。
+- 方案在 excalidraw-app/components/VSCode.tsx、api/sandbox.mjs 和 server/。左上角入口 + 原生嵌入，仅保存 #vscode 和类型。关闭定位动画防止输入落入画布。不要放宽普通域名校验、依赖协作右上角、保存预览或将加载当作可操作。正式版靠新 Vercel 项目服务端持有平台凭证、独立口令与 30 天会话。共享一台机器及额度，按需恢复，无本机常驻进程。
+- 本机测试服务与临时编辑器均已退出。未查询或操作真实机器，实际状态未知。未推送、部署、发布或操作旧项目。本地开发、测试、文档和本分支本地提交获授权至用户变更。当前无生效的云端、发布或付费授权。已请求一次 15 分钟实验，未获明确回复。真实跨站代理、Linux、WebSocket、30 秒、停机恢复、空闲判定、最终域名与人工验收待验证。
+- 正在等待明确实验授权和账号独占确认。下一步按 docs/l1/OPERATIONS.md 先存档再运行 `python3 -B scripts/l1/lab.py --confirm-exclusive-use --mac-prompt`，凭证仅用本机隐藏框。运行 tests/l1/experiment-editor.mjs 限时验收。开发窗口 13 分钟，另留两分钟停机复核，需本机通电联网。拒绝在用机器，验完提前关窗，记录用量与停机结果。后续发布和其他实验另行授权。
