@@ -28,12 +28,47 @@ function request(body = {}, headers = {}, endpoint = `${origin}/api/sandbox`) {
   });
 }
 
-test("missing configuration and non-production deployments fail closed", async () => {
-  const { default: api } = await import("../../api/sandbox.mjs");
-  // No session is sent, even if the runner has credentials configured.
-  const response = await api.fetch(request());
+test("deployment entry point stays closed on previews and uses the authenticated production path", async (t) => {
+  // Isolate the module from the developer's environment and all real traffic.
+  const original = process.env;
+  t.after(() => {
+    process.env = original;
+  });
+  process.env = {
+    VERCEL_ENV: "preview",
+    L1_ORIGIN: origin,
+    L1_SIGNING_KEY: signingKey,
+    L1_GRANTS: config.grants,
+    OPENLABS_TOKEN: "fixture",
+  };
+  const transport = t.mock.method(global, "fetch", async (url) => {
+    if (url.endsWith("/sandbox")) {
+      return Response.json({ sandbox: { state: "started" } });
+    }
+    if (url.endsWith("/exec")) {
+      return Response.json({ exitCode: 0, result: "ready" });
+    }
+    return Response.json({
+      port: 8080,
+      url: "https://offline.daytonaproxy01.net/",
+      expiresAt: Date.now() + 60000,
+    });
+  });
+  const { default: preview } = await import("../../api/sandbox.mjs?preview");
+  const response = await preview.fetch(request({ accessCode: reviewer.code }));
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
+  process.env.VERCEL_ENV = "production";
+  const { default: production } = await import(
+    "../../api/sandbox.mjs?production"
+  );
+  assert.equal((await production.fetch(request())).status, 401);
+  assert.equal(transport.mock.callCount(), 0);
+  assert.equal(
+    (await production.fetch(request({ accessCode: reviewer.code }))).status,
+    200,
+  );
+  assert.equal(transport.mock.callCount(), 3);
 });
 
 test("rejects missing authorization, untrusted origins, other operations and malformed bodies before startup", async () => {

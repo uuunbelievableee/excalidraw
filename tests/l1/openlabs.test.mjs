@@ -246,11 +246,16 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_val
         digest.return_value.hexdigest.return_value = "cf7e82ca5fe1df664d43a43d900c3c9710f8f3403a5e8d0e18f6a12d10d7401b"
         exec(prepare, {})
     assert run.call_count == 3 and server.is_file()
+    settings = root / "profile/User/settings.json"
+    assert json.loads(settings.read_text())["workbench.secondarySideBar.defaultVisibility"] == "hidden"
+    settings.write_text("{}")
     exec(prepare, {})
+    assert settings.read_text() == "{}"
     assert run.call_count == 3
     exec(launch, {})
     argv = run.call_args.args[0]
     assert argv[0] == server and str(argv[-1]).endswith("/ai-builder-l1")
+    assert argv[argv.index("--user-data-dir") + 1] == root / "profile"
     assert "0.0.0.0:8080" in argv and "--disable-workspace-trust" in argv
     response.status = 200
     response.read.return_value = b'{"status":"alive"}'

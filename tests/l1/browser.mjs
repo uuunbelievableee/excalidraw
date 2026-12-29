@@ -200,6 +200,39 @@ async function verify(page, origin, grant) {
   assert.equal(previews, 4);
   assert.deepEqual(errors, []);
   console.log("PASS quota, retry, delete and undo without background startup");
+  stage = "compact layout and separate reviewer";
+  const compact = await page
+    .context()
+    .browser()
+    .newPage({
+      viewport: { width: 390, height: 844 },
+      locale: "zh-CN",
+      serviceWorkers: "block",
+    });
+  try {
+    const countBefore = calls;
+    compact.setDefaultTimeout(8000);
+    await compact.route("**/*", (route) =>
+      new URL(route.request().url()).origin === origin
+        ? route.continue()
+        : route.abort(),
+    );
+    await compact.goto(origin, { waitUntil: "domcontentloaded" });
+    const launch = compact.getByTestId("toolbar-vscode");
+    await launch.click();
+    const access = compact.getByTestId("vscode-access-code");
+    await access.waitFor();
+    const box = await access.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 390);
+    await access.press("Escape");
+    await access.waitFor({ state: "detached" });
+    assert.equal(calls, countBefore);
+    console.log(
+      "PASS compact layout, independent browser authorization, cancel",
+    );
+  } finally {
+    await compact.close();
+  }
 }
 
 async function main() {

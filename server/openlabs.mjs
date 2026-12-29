@@ -18,6 +18,7 @@ import fcntl, subprocess
 root = Path.home() / ".local/lib/ai-builder-l1"
 server = root / "${release}/bin/code-server"
 workspace = Path.home() / "ai-builder-l1"
+profile = root / "profile"
 `;
 
 const probe = `${paths}
@@ -54,6 +55,16 @@ if healthy():
     raise SystemExit(0)
 with (root / "install.lock").open("a") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
+    # Keep the editing area usable inside a whiteboard. Preserve user edits.
+    settings = profile / "User/settings.json"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    if not settings.exists():
+        settings.write_text(json.dumps({
+            "workbench.startupEditor": "none",
+            "workbench.secondarySideBar.defaultVisibility": "hidden",
+            "chat.disableAIFeatures": True,
+            "telemetry.telemetryLevel": "off"
+        }))
     if not server.is_file():
         with tempfile.TemporaryDirectory(dir=root) as staging:
             archive = Path(staging) / "release.tgz"
@@ -74,7 +85,7 @@ with (root / "service.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         raise SystemExit(0)
-    subprocess.run([server, "--bind-addr", "0.0.0.0:${port}", "--auth", "none",
+    subprocess.run([server, "--user-data-dir", profile, "--bind-addr", "0.0.0.0:${port}", "--auth", "none",
                     "--disable-workspace-trust", "--disable-telemetry", "--disable-update-check", workspace],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 '`;
