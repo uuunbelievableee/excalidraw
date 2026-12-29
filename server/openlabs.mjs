@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const endpoint = "https://openlabs.live/api/builder-sandbox/v1/sandbox";
 const port = 8080;
+const dailyLimitSeconds = 3 * 60 * 60;
 const version = "4.146.0";
 const release = `code-server-${version}-linux-amd64`;
 const sha256 =
@@ -19,6 +20,8 @@ root = Path.home() / ".local/lib/ai-builder-l1"
 server = root / "${release}/bin/code-server"
 workspace = Path.home() / "ai-builder-l1"
 profile = root / "profile"
+def configured():
+    return server.is_file() and workspace.is_dir() and (profile / "User/settings.json").is_file()
 `;
 
 const probe = `${paths}
@@ -81,7 +84,9 @@ print("installed" if installed else "start")
 '`;
 
 // Keep the lock in the supervisor, so editor subprocesses cannot inherit it.
-const launch = `${python} '${paths}
+const launch = `${python} '${probe}
+if not configured() or healthy():
+    raise SystemExit(0)
 with (root / "service.lock").open("a") as lock:
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -97,11 +102,15 @@ with (root / "service.lock").open("a") as lock:
 
 const waitForEditor = `${python} '${probe}
 import time
+if not configured():
+    print("setup")
+    raise SystemExit(0)
 deadline = time.monotonic() + 8
 while not healthy():
     if time.monotonic() >= deadline:
         raise SystemExit(1)
     time.sleep(0.2)
+print("ready")
 '`;
 
 export class SandboxError extends Error {
@@ -136,7 +145,32 @@ function preview({ url, expiresAt, port: previewPort }) {
   return { url: target.href, expiresAt: new Date(expiration).toISOString() };
 }
 
-async function openEditor(request, observe) {
+async function startEditor(request) {
+  await request("/exec", { command: launch, background: true });
+  const ready = await request("/exec", {
+    command: waitForEditor,
+    timeout: 10,
+  });
+  if (ready.exitCode !== 0) {
+    throw new SandboxError("timeout");
+  }
+  const state = ready.result?.trim();
+  if (state !== "ready" && state !== "setup") {
+    throw new SandboxError("unavailable");
+  }
+  return state === "ready";
+}
+
+async function openEditor(request, observe, resumed) {
+  // A stopped machine normally retains both the installation and the profile.
+  // Check them in the background launcher and in the foreground health probe
+  // instead of paying for a separate preparation round trip on every resume.
+  if (resumed) {
+    observe?.("resume-probe");
+    if (await startEditor(request)) {
+      return;
+    }
+  }
   const check = await request("/exec", { command: prepare, timeout: 45 });
   const state = check.result?.trim();
   if (
@@ -146,20 +180,31 @@ async function openEditor(request, observe) {
     throw new SandboxError("unavailable");
   }
   observe?.(state);
-  if (state !== "ready") {
-    await request("/exec", { command: launch, background: true });
-    const ready = await request("/exec", {
-      command: waitForEditor,
-      timeout: 10,
-    });
-    if (ready.exitCode !== 0) {
-      throw new SandboxError("timeout");
-    }
+  if (state !== "ready" && !(await startEditor(request))) {
+    throw new SandboxError("unavailable");
   }
-  return preview(await request("/preview", { port }));
 }
 
 class StateChanged extends Error {}
+
+function checkUsage(usage) {
+  if (usage === undefined) {
+    // A missing-machine response may omit usage. The provider also enforces 429.
+    return;
+  }
+  const { usedSeconds, limitSeconds = dailyLimitSeconds } = usage ?? {};
+  if (
+    !Number.isSafeInteger(usedSeconds) ||
+    usedSeconds < 0 ||
+    !Number.isSafeInteger(limitSeconds) ||
+    limitSeconds < 0
+  ) {
+    throw new SandboxError("unavailable");
+  }
+  if (usedSeconds >= Math.min(limitSeconds, dailyLimitSeconds)) {
+    throw new SandboxError("quota");
+  }
+}
 
 export function createSandbox({
   token,
@@ -190,10 +235,23 @@ export function createSandbox({
       if (response.ok) {
         return response.json();
       }
-      await response.body?.cancel();
       if (response.status === 404 && !body) {
-        return { sandbox: null };
+        // Only a structured response from the status API can mean "no
+        // machine". An HTML error page must never trigger creation.
+        const data = await response.json();
+        if (
+          data?.sandbox !== null &&
+          !(
+            data?.sandbox === undefined &&
+            (typeof data?.message === "string" ||
+              typeof data?.error === "string")
+          )
+        ) {
+          throw new SandboxError("unavailable");
+        }
+        return { sandbox: null, usage: data.usage };
       }
+      await response.body?.cancel();
       if (response.status === 409 || response.status === 404) {
         throw new StateChanged();
       }
@@ -202,33 +260,46 @@ export function createSandbox({
     }
 
     let startRequested = false;
+    let resumed = false;
+    let confirmed = false;
     while (true) {
       try {
         const { sandbox, usage } = await request();
-        if (usage && usage.usedSeconds >= usage.limitSeconds) {
-          throw new SandboxError("quota");
-        }
-        const state = sandbox === null ? "deleted" : sandbox.state;
+        checkUsage(usage);
+        const state = sandbox === null ? "deleted" : sandbox?.state;
         if (!allowCreate && state === "deleted") {
           throw new SandboxError("unavailable");
         }
         if (state === "started") {
-          startRequested = false;
+          confirmed = true;
           observe?.("machine-ready");
-          const result = await openEditor(request, observe);
+          await openEditor(request, observe, resumed);
+          observe?.("editor-ready");
+          const result = preview(await request("/preview", { port }));
           observe?.("preview-ready");
           return result;
         }
-        if (!state || state === "error" || state === "build_failed") {
+        if (
+          typeof state !== "string" ||
+          !state ||
+          state === "error" ||
+          state === "build_failed"
+        ) {
           throw new SandboxError("unavailable");
         }
-        if (
-          !startRequested &&
-          ["deleted", "stopped", "archived"].includes(state)
-        ) {
+        const offline = ["deleted", "stopped", "archived"].includes(state);
+        if (offline && startRequested && confirmed) {
+          throw new SandboxError("unavailable");
+        }
+        if (offline && !startRequested) {
           startRequested = true;
+          confirmed = false;
           observe?.(state === "deleted" ? "create" : "resume");
-          await request("", {});
+          const result = await request("", {});
+          checkUsage(result?.usage);
+          resumed = state !== "deleted";
+          // Confirm via GET immediately. Only space out subsequent polls.
+          continue;
         }
       } catch (error) {
         if (!(error instanceof StateChanged)) {

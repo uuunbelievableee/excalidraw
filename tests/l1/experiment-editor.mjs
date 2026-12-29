@@ -3,7 +3,7 @@ import { lstat, readFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
-import { exerciseEditor } from "./editor-flow.mjs";
+import { editorTimingNote, exerciseEditor } from "./editor-flow.mjs";
 import { withIsolatedChrome } from "./isolated-chrome.mjs";
 
 const origin = "http://127.0.0.1:43173";
@@ -258,23 +258,19 @@ async function main() {
       throw error;
     }
     process.stdout.write("Timing run without screenshots\n");
-    const { startupMs, inputMs, outputMs, network } = await run(code, {
-      evidence,
-      guard,
-    });
+    const sample = await run(code, { evidence, guard });
+    const { startupMs, inputMs, network } = sample;
     const seconds = (ms) => (ms / 1000).toFixed(3);
     const difference = inputMs - 44235;
     evidence.setTiming(
       startupMs,
-      `独立无截图轮，从点击起含自动授权。首次可见输入 ${seconds(
-        inputMs,
-      )} 秒，相比上轮 44.235 秒${difference <= 0 ? "缩短" : "增加"} ${seconds(
-        Math.abs(difference),
-      )} 秒。终端就绪 ${seconds(startupMs)} 秒，Python 回显 ${seconds(
-        outputMs,
-      )} 秒。含刷新共 ${network.requests} 次网关请求、${
-        network.documents
-      } 个成功的预览文档、${network.sockets} 个收到数据的 WebSocket。`,
+      `${editorTimingNote(sample)}整行回读相比历史基线 44.235 秒${
+        difference <= 0 ? "缩短" : "增加"
+      } ${seconds(Math.abs(difference))} 秒，本次新增首键回读。含刷新共 ${
+        network.requests
+      } 次网关请求、${network.documents} 个成功的预览文档、${
+        network.sockets
+      } 个收到数据的 WebSocket。`,
     );
     process.stdout.write(
       "Evidence run on the same guarded machine, excluded from timing\n",

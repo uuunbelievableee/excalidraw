@@ -1,6 +1,8 @@
 import { createAccess } from "./access.mjs";
 import { SandboxError } from "./openlabs.mjs";
 
+const maxBodyBytes = 512;
+
 const statuses = {
   unauthorized: 401,
   rate_limit: 429,
@@ -46,13 +48,24 @@ export function createGateway({ origin, signingKey, grants }, start) {
 
     let body;
     try {
-      if (Number(headers.get("content-length")) > 512) {
+      if (Number(headers.get("content-length")) > maxBodyBytes) {
+        void request.body?.cancel().catch(() => {});
         return reply(413, { error: "forbidden" });
       }
-      const raw = await request.text();
-      if (raw.length > 512) {
-        return reply(413, { error: "forbidden" });
+      // Content-Length can be absent. Bound the bytes retained even when
+      // streamed, and cancel the stream by returning from the loop early.
+      const bytes = new Uint8Array(maxBodyBytes);
+      let size = 0;
+      for await (const chunk of request.body) {
+        if (chunk.byteLength > maxBodyBytes - size) {
+          return reply(413, { error: "forbidden" });
+        }
+        bytes.set(chunk, size);
+        size += chunk.byteLength;
       }
+      const raw = new TextDecoder("utf-8", { fatal: true }).decode(
+        bytes.subarray(0, size),
+      );
       body = JSON.parse(raw);
     } catch {
       return reply(400, { error: "forbidden" });

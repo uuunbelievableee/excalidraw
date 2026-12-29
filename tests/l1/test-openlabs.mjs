@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createSandbox, SandboxError } from "../../server/openlabs.mjs";
 
 const started = { sandbox: { state: "started" } };
+const stopped = { sandbox: { state: "stopped" } };
 const ready = { exitCode: 0, result: "ready\n" };
 const needsStart = { exitCode: 0, result: "start\n" };
 const sample = {
@@ -34,6 +35,9 @@ function fixture(...responses) {
       });
       const next = responses.shift();
       assert.ok(next);
+      if (next instanceof Response) {
+        return next;
+      }
       return typeof next === "number"
         ? new Response("sensitive upstream error", { status: next })
         : Response.json(next);
@@ -43,8 +47,7 @@ function fixture(...responses) {
 }
 
 test("experiment timings distinguish installation, resume and reuse with fixed phase names", async () => {
-  const stopped = { sandbox: { state: "stopped" } };
-  const launch = [{ pid: 1 }, { exitCode: 0 }, sample];
+  const launch = [{ pid: 1 }, ready, sample];
   const { open, phases } = fixture(
     { sandbox: null },
     {},
@@ -54,7 +57,6 @@ test("experiment timings distinguish installation, resume and reuse with fixed p
     stopped,
     {},
     started,
-    needsStart,
     ...launch,
     started,
     ready,
@@ -68,15 +70,18 @@ test("experiment timings distinguish installation, resume and reuse with fixed p
     "create",
     "machine-ready",
     "installed",
+    "editor-ready",
     "preview-ready",
     "request",
     "resume",
     "machine-ready",
-    "start",
+    "resume-probe",
+    "editor-ready",
     "preview-ready",
     "request",
     "machine-ready",
     "ready",
+    "editor-ready",
     "preview-ready",
   ]);
 });
@@ -126,9 +131,92 @@ test("a resume-only experiment never requests startup for a missing machine", as
   }
 });
 
+test("an installed resume skips preparation but still checks health before preview", async () => {
+  const { open, calls } = fixture(
+    stopped,
+    {},
+    started,
+    { pid: 1 },
+    ready,
+    sample,
+  );
+  await open();
+  assert.deepEqual(
+    calls.map(({ route }) => route),
+    [
+      "GET /sandbox",
+      "POST /sandbox",
+      "GET /sandbox",
+      "POST /sandbox/exec",
+      "POST /sandbox/exec",
+      "POST /sandbox/preview",
+    ],
+  );
+  assert.equal(calls[3].body.background, true);
+  assert.equal(calls[4].body.timeout, 10);
+});
+
+test("the first status check follows acceptance without waiting a polling interval", async () => {
+  // A single unnecessary sleep would run past the entire request budget.
+  const responses = [
+    stopped,
+    { state: "starting" },
+    started,
+    { pid: 1 },
+    ready,
+    sample,
+  ];
+  const open = createSandbox({
+    token: "fixture",
+    pollMs: 5000,
+    timeoutMs: 1000,
+    allowCreate: false,
+    fetchImpl: async () => Response.json(responses.shift()),
+  });
+  assert.equal((await open()).url, sample.url);
+  assert.equal(responses.length, 0);
+});
+
+test("a resumed machine missing its editor setup still uses the verified installer", async () => {
+  const { open, calls } = fixture(
+    stopped,
+    {},
+    started,
+    { pid: 1 },
+    { exitCode: 0, result: "setup\n" },
+    { exitCode: 0, result: "installed\n" },
+    { pid: 2 },
+    ready,
+    sample,
+  );
+  await open();
+  assert.equal(calls[5].body.timeout, 45);
+  assert.equal(
+    calls.filter(({ route }) => route === "POST /sandbox").length,
+    1,
+  );
+});
+
+test("a transition after a confirmed resume cannot start the machine twice", async () => {
+  const { open, calls } = fixture(
+    stopped,
+    {},
+    started,
+    { pid: 1 },
+    409,
+    stopped,
+  );
+  await assert.rejects(open(), { code: "unavailable" });
+  assert.equal(calls.length, 6);
+  assert.equal(
+    calls.filter(({ route }) => route === "POST /sandbox").length,
+    1,
+  );
+});
+
 test("missing and stopped machines start once, then poll through transitions", async () => {
   for (const initial of [
-    404,
+    Response.json({ message: "missing" }, { status: 404 }),
     { sandbox: null },
     { sandbox: { state: "stopped" } },
   ]) {
@@ -140,7 +228,7 @@ test("missing and stopped machines start once, then poll through transitions", a
       started,
       needsStart,
       { pid: 123 },
-      { exitCode: 0 },
+      ready,
       sample,
     );
     await open();
@@ -193,6 +281,35 @@ test("a second worker can finish starting the editor while this one polls", asyn
 
 test("quota, capacity and failed preparation are terminal and never expose upstream details", async () => {
   const scenarios = [
+    ["unavailable", 404],
+    ["unavailable", Response.json({}, { status: 404 })],
+    ["unavailable", Response.json(stopped, { status: 404 })],
+    ["unavailable", { sandbox: { state: 3 } }],
+    ["unavailable", { ...stopped, usage: { usedSeconds: -1 } }],
+    [
+      "unavailable",
+      { ...stopped, usage: { usedSeconds: 0, limitSeconds: "10800" } },
+    ],
+    [
+      "quota",
+      Response.json(
+        { sandbox: null, usage: { usedSeconds: 10800 } },
+        { status: 404 },
+      ),
+    ],
+    [
+      "quota",
+      { ...stopped, usage: { usedSeconds: 10800, limitSeconds: 20000 } },
+    ],
+    ["quota", stopped, { usage: { usedSeconds: 500, limitSeconds: 500 } }],
+    [
+      "unavailable",
+      stopped,
+      {},
+      started,
+      { pid: 1 },
+      { exitCode: 0, result: "other" },
+    ],
     [
       "quota",
       { sandbox: null, usage: { usedSeconds: 10800, limitSeconds: 10800 } },
@@ -257,7 +374,7 @@ test("fixed Linux commands verify the archive, reuse installs and lock the servi
     started,
     needsStart,
     { pid: 1 },
-    { exitCode: 0 },
+    ready,
     sample,
   );
   await open();
@@ -302,6 +419,10 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_val
             staged.parent.mkdir(parents=True)
             staged.touch()
     run.side_effect = stub
+    expect_exit(launch, 0)
+    with redirect_stdout(StringIO()) as console:
+        expect_exit(wait, 0)
+    assert console.getvalue().strip() == "setup" and not run.called
     expect_exit(prepare, 1)
     assert run.call_count == 1 and not server.exists()
     with patch("hashlib.file_digest") as digest:
@@ -328,11 +449,15 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_val
     response.status = 200
     response.read.return_value = b'{"status":"alive"}'
     expect_exit(prepare, 1)
+    expect_exit(launch, 1)
+    expect_exit(wait, 1)
     with (root / "service.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         expect_exit(prepare, 0)
         expect_exit(launch, 0)
-        exec(wait, {})
+        with redirect_stdout(StringIO()) as console:
+            exec(wait, {})
+        assert console.getvalue().strip() == "ready"
     assert run.call_count == 4
 `,
     ],

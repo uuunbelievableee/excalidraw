@@ -59,6 +59,26 @@ test("deployment entry point stays closed on previews and uses the authenticated
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   process.env.VERCEL_ENV = "production";
+  const valid = { ...process.env };
+  const invalid = [
+    { OPENLABS_TOKEN: "" },
+    { L1_SIGNING_KEY: "" },
+    { L1_GRANTS: "" },
+    { L1_ORIGIN: "http://board.example" },
+    { L1_ORIGIN: `${origin}/` },
+    { L1_ORIGIN: `${origin}/unexpected` },
+    { L1_ORIGIN: "" },
+  ];
+  for (const [n, bad] of invalid.entries()) {
+    process.env = { ...valid, ...bad };
+    const { default: locked } = await import(
+      `../../api/sandbox.mjs?invalid=${n}`
+    );
+    const rejected = await locked.fetch(request({ accessCode: reviewer.code }));
+    assert.equal(rejected.status, 503);
+    assert.equal(rejected.headers.has("set-cookie"), false);
+  }
+  process.env = valid;
   const { default: production } = await import(
     "../../api/sandbox.mjs?production"
   );
@@ -95,6 +115,61 @@ test("rejects missing authorization, untrusted origins, other operations and mal
     assert.equal(response.headers.has("set-cookie"), false);
   }
   assert.equal(count, 0);
+});
+
+test("the body limit is enforced in bytes before parsing, even without a reliable length", async () => {
+  let starts = 0;
+  const gateway = createGateway(config, () => {
+    starts++;
+    return {};
+  });
+  const bytes = Buffer.from(
+    JSON.stringify({ accessCode: reviewer.code }).padEnd(512),
+  );
+  const streamed = (body, headers = {}) =>
+    new Request(`${origin}/api/sandbox`, {
+      method: "POST",
+      headers: { origin, "Content-Type": "application/json", ...headers },
+      body,
+      duplex: "half",
+    });
+
+  const multiByte = request({ accessCode: "文".repeat(170) });
+  assert.equal((await gateway(multiByte)).status, 413);
+  assert.equal(
+    (await gateway(streamed(bytes, { "content-length": "513" }))).status,
+    413,
+  );
+  for (const headers of [{}, { "content-length": "1" }]) {
+    let cancelled = false;
+    let chunk = 0;
+    const stream = new ReadableStream(
+      {
+        pull(controller) {
+          if (chunk === 0) {
+            controller.enqueue(bytes);
+          } else if (chunk === 1) {
+            controller.enqueue(Buffer.from(" "));
+          } else {
+            controller.close();
+          }
+          chunk++;
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const response = await gateway(streamed(stream, headers));
+    assert.equal(response.status, 413);
+    assert.ok(cancelled);
+    assert.equal(chunk, 2);
+    assert.equal(response.headers.has("set-cookie"), false);
+  }
+  assert.equal(starts, 0);
+  assert.equal((await gateway(streamed(bytes))).status, 200);
+  assert.equal(starts, 1);
 });
 
 test("signed browser session persists across instances and is bound to a single grant", async () => {
@@ -151,6 +226,17 @@ test("throttles repeated invalid credentials and isolates users", async () => {
   }
   assert.equal((await access.login(wrong)).error, "rate_limit");
   assert.ok((await access.login(owner.code)).cookie);
+});
+
+test("concurrent first failures each count against the same user's limit", async () => {
+  const access = createAccess(signingKey, config.grants);
+  const wrong = `reviewer.${randomBytes(32).toString("base64url")}`;
+  const first = await Promise.all([access.login(wrong), access.login(wrong)]);
+  assert.ok(first.every(({ error }) => error === "unauthorized"));
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await access.login(wrong)).error, "unauthorized");
+  }
+  assert.equal((await access.login(wrong)).error, "rate_limit");
 });
 
 test("a transient upstream error preserves enrollment and never reflects internal data", async () => {

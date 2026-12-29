@@ -6,6 +6,28 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { checkRestored, moveAndResize } from "./editor-geometry.mjs";
 
+// Only the screenshot-free pass returns these fixed, click-relative metrics.
+export function editorTimingNote(sample) {
+  const seconds = (ms) => `${(ms / 1000).toFixed(3)} 秒`;
+  return [
+    "独立无截图轮，均从点击 Vs 起算，含首次自动授权。",
+    `首键 p 回读 ${seconds(sample.firstKeyMs)}，整行回读 ${seconds(
+      sample.inputMs,
+    )}，新终端就绪 ${seconds(sample.startupMs)}，Python 回显 ${seconds(
+      sample.outputMs,
+    )}。`,
+    "30 秒要求整行和新提示符均已核实，且已退出终端辅助视图。",
+    `工作台可见 ${seconds(sample.workbenchMs)}，文件树可见 ${seconds(
+      sample.treeMs,
+    )}，提交文件名 ${seconds(sample.filenameMs)}，目标编辑器获焦 ${seconds(
+      sample.focusMs,
+    )}，发送首键 ${seconds(sample.keySentMs)}。`,
+    `新终端快捷键 ${seconds(sample.shortcutMs)}，终端获焦 ${seconds(
+      sample.terminalFocusMs,
+    )}，匹配提示符 ${seconds(sample.promptMs)}。`,
+  ].join("");
+}
+
 // Collect same-frame performance counters only. Never serialize navigation
 // entries, resource URLs, usernames, or the contents of an editor.
 async function reportAssets(iframe) {
@@ -82,7 +104,7 @@ export async function exerciseEditor(
     const input = page.getByTestId("vscode-access-code");
     await input.fill(code);
     const submit = performance.now();
-    await workbench(click, async () => {
+    const workbenchMs = await workbench(click, async () => {
       if (!evidence) {
         return input.press("Enter");
       }
@@ -107,6 +129,7 @@ export async function exerciseEditor(
       }
     });
     await files.first().waitFor();
+    const treeMs = elapsed(click);
     if (evidence) {
       assert.deepEqual(network.responses, [401, 200]);
       assert.ok(network.documents > 0 && network.sockets > 0);
@@ -121,8 +144,9 @@ export async function exerciseEditor(
     await iframe.locator(".codicon-new-file").first().click();
     const filename = iframe.locator(".explorer-folders-view input").first();
     await filename.fill(fileName);
+    const filenameMs = elapsed(click);
     await filename.press("Enter");
-    stage = "save Python file";
+    stage = "first editor key";
     // Both filenames are strictly controlled test names. Check the editor
     // model, since the previous tab may remain visible during a transition.
     const editorFor = (name) =>
@@ -137,7 +161,21 @@ export async function exerciseEditor(
       .locator("textarea:focus, .native-edit-context:focus")
       .first()
       .waitFor({ state: "attached" });
-    await keyboard.insertText('print("hello")');
+    const focusMs = elapsed(click);
+    // The navigation indicator is opaque even though it permits pointer input.
+    await page
+      .locator(".vscode-embed__frame .vscode-embed__status")
+      .waitFor({ state: "hidden" });
+    const keySentMs = elapsed(click);
+    await keyboard.press("p");
+    await editor
+      .locator(".view-line")
+      .filter({ hasText: /^p$/ })
+      .first()
+      .waitFor();
+    const firstKeyMs = elapsed(click);
+    stage = "save Python file";
+    await keyboard.insertText('rint("hello")');
     const verifyLine = (model) =>
       model
         .locator(".view-line")
@@ -147,9 +185,10 @@ export async function exerciseEditor(
     await verifyLine(editor);
     const inputMs = elapsed(click);
     process.stdout.write(
-      `Editor input observed after ${elapsed(click)}ms from click, ${elapsed(
-        submit,
-      )}ms from authorization\n`,
+      `First editor key observed after ${firstKeyMs}ms from click\n` +
+        `Editor input observed after ${inputMs}ms from click, ${elapsed(
+          submit,
+        )}ms from authorization\n`,
     );
     await keyboard.press("Meta+s");
     if (workspace) {
@@ -175,8 +214,8 @@ export async function exerciseEditor(
         "04",
         page,
         workspace
-          ? '新建 hello.py，编辑器和本机文件均包含 print("hello")。'
-          : "新建测试文件，编辑器显示预期代码，保存后未保存标志消失。",
+          ? '新建 hello.py，已读回首键 p，编辑器和本机文件均包含 print("hello")。'
+          : "新建测试文件，读回首键 p 和整行代码，保存后未保存标志消失。",
       );
     }
     async function workbench(start, trigger) {
@@ -194,14 +233,17 @@ export async function exerciseEditor(
       stage = "workbench";
       // The 30 s goal is a metric, not a reason to skip functional checks.
       await iframe.locator(".monaco-workbench").waitFor({ timeout: 95000 });
+      const visibleMs = elapsed(start);
       process.stdout.write(
-        `Workbench visible after ${elapsed(start)}ms from click\n`,
+        `Workbench visible after ${visibleMs}ms from click\n`,
       );
+      return visibleMs;
     }
     async function terminal(from) {
       // Open a new shell even if a previous terminal has been restored.
       const terminals = iframe.locator(".xterm");
       const previousCount = await terminals.count();
+      const shortcutMs = elapsed(from);
       await keyboard.press("Control+Shift+Backquote");
       const term = terminals.nth(previousCount);
       currentTerminal = term;
@@ -210,11 +252,16 @@ export async function exerciseEditor(
       await term
         .locator(".xterm-helper-textarea:focus")
         .waitFor({ state: "attached" });
+      const terminalFocusMs = elapsed(from);
       // Remote shells can still be booting when xterm has keyboard focus.
-      await output(/[$#%❯➜>]\s*$/);
+      const { observed } = await output(/[$#%❯➜>]\s*$/);
+      const promptMs = Math.round(observed - from);
+      // Keep the previous cutoff after Escape restores the terminal.
+      const startupMs = elapsed(from);
       process.stdout.write(
-        `Fresh shell prompt observed after ${elapsed(from)}ms from click\n`,
+        `Fresh shell prompt observed after ${startupMs}ms from click\n`,
       );
+      return { shortcutMs, terminalFocusMs, promptMs, startupMs };
     }
     // Read the terminal through VS Code's built-in Accessible View. This also
     // works with the default GPU renderer and without changing user settings.
@@ -233,6 +280,7 @@ export async function exerciseEditor(
             (!precedingCommand ||
               visible.slice(0, index).join("").endsWith(precedingCommand)),
         );
+        const observed = performance.now();
         if (!match && (attempt === 2 || attempt === 15)) {
           const has = (re) => visible.some((line) => re.test(line));
           process.stdout.write(
@@ -251,7 +299,7 @@ export async function exerciseEditor(
         await keyboard.press("Escape");
         await lines.first().waitFor({ state: "hidden" });
         if (match) {
-          return match;
+          return { match, observed };
         }
       }
       throw new Error("Terminal output absent");
@@ -285,25 +333,40 @@ export async function exerciseEditor(
     }
     let currentTerminal;
     stage = "open terminal";
-    await terminal(click);
-    const startupMs = elapsed(click);
+    const shell = await terminal(click);
     stage = "execute Python";
     await command(`python3 ${fileName}`);
     await output(/^hello$/, `python3 ${fileName}`);
     const outputMs = elapsed(click);
+    const outputSinceAuthMs = elapsed(submit);
+    const sample = {
+      workbenchMs,
+      treeMs,
+      filenameMs,
+      focusMs,
+      keySentMs,
+      firstKeyMs,
+      inputMs,
+      ...shell,
+      outputMs,
+    };
+    if (!evidence) {
+      process.stdout.write(
+        `Editor milestones from click ${JSON.stringify(sample)}\n`,
+      );
+    }
     await terminalShot(
       "05",
       "在新终端执行 Python，已核对命令和紧随其后的独立输出行 hello。",
     );
     process.stdout.write(
-      `PASS saved file and Python output after ${elapsed(
-        click,
-      )}ms from click, ${elapsed(submit)}ms from authorization\n`,
+      `PASS saved file and Python output after ${outputMs}ms from click, ${outputSinceAuthMs}ms from authorization\n`,
     );
     await reportAssets(iframe);
     stage = "start HTTP server";
     await command("python3 -m http.server 0 --bind 127.0.0.1");
-    const match = (await output(/Serving HTTP on/)).match(/port (\d+)/);
+    const { match: serving } = await output(/Serving HTTP on/);
+    const match = serving.match(/port (\d+)/);
     assert.ok(match);
     const server = `http://127.0.0.1:${match[1]}/${fileName}`;
     if (workspace) {
@@ -404,7 +467,7 @@ export async function exerciseEditor(
       );
     }
     // A screenshot run has no valid performance sample.
-    return evidence ? { startupMs: null } : { inputMs, startupMs, outputMs };
+    return evidence ? { startupMs: null } : sample;
   } catch (error) {
     const location = error.stack?.match(/editor-flow\.mjs:(\d+):/);
     if (location) {

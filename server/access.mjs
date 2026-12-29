@@ -103,8 +103,13 @@ export function createAccess(signingKey, verifiers) {
     checking++;
     try {
       if (!equal(user.hash, await passwordHash(code, user.salt))) {
+        // Another check for this user may have completed during scrypt.
+        const current = failures.get(id);
+        const failedAt = Date.now();
         const window =
-          attempts?.until > now ? attempts : { until: now + 60000, count: 0 };
+          current?.until > failedAt
+            ? current
+            : { until: failedAt + 60000, count: 0 };
         window.count++;
         failures.set(id, window);
         return { error: "unauthorized" };

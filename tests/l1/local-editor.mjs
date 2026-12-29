@@ -14,7 +14,7 @@ import { serve } from "../../scripts/l1/serve.mjs";
 import { newGrant } from "../../server/access.mjs";
 import { createGateway } from "../../server/gateway.mjs";
 
-import { exerciseEditor } from "./editor-flow.mjs";
+import { editorTimingNote, exerciseEditor } from "./editor-flow.mjs";
 
 let stage = "setup";
 const preview = "https://offline.daytonaproxy01.net";
@@ -281,10 +281,12 @@ async function main() {
   });
   try {
     process.stdout.write("Timing run without screenshots\n");
-    const { startupMs } = await run(report);
+    const sample = await run(report);
     report.setTiming(
-      startupMs,
-      "第一轮独立计时，含首次自动授权、编辑器输入和新终端提示符。仅代表本机运行中的编辑器，浏览器拦截已关闭缓存。",
+      sample.startupMs,
+      `${editorTimingNote(
+        sample,
+      )}仅代表本机运行中的编辑器，浏览器拦截已关闭缓存。`,
     );
     process.stdout.write(
       "Evidence run in a fresh workspace, excluded from timing\n",
