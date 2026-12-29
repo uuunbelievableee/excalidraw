@@ -174,3 +174,5 @@ CLI 69.7.0 在空 HOME 下执行 deploy --dry --json 因未登录退出，清单
 Git 推送仅指定本分支。匹配仓库仅使用根配置，当前分支已明确禁用 Git 自动部署，所有 push 工作流均只匹配其他分支，已复核本次提交范围内未发现敏感资料或证据目录误入。直连 Git 预演失败，使用现有系统代理后预演为新增指定分支，禁用跟随标签。
 
 最终检查发现 yarn test:other 使用 .eslintignore 作为格式检查排除列表，误扫本地 HTML 报告。已将仅存放生成证据的 .l1-evidence/ 加入同一排除规则。源码和报告生成器仍参与检查。
+
+2026-12-29 本轮验收与脚本检查点 `37843821`。修复排除列表后 yarn test:other 通过，类型检查、ESLint、格式、48 项离线测试和 git diff --check 通过。使用单独 refspec 及 --no-follow-tags 新增 [GitHub 重做分支](https://github.com/uuunbelievableee/excalidraw/tree/learn/l1-redo-20261229)。ls-remote 回查 SHA 与本地一致。GitHub 对此提交未报告旧 Vercel 部署检查。无强制推送、发布标签或其他分支修改。接下来只同步本轮收尾存档。真实实验未启动，若学员另行批准，可在独占 15 分钟预算内用限时本机网关做无截图恢复计时及同机独立截图复验。
