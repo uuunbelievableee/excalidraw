@@ -103,6 +103,7 @@ import Collab, {
 import { AppFooter } from "./components/AppFooter";
 import { AppMainMenu } from "./components/AppMainMenu";
 import { AppWelcomeScreen } from "./components/AppWelcomeScreen";
+import { isVSCodeElement, useVSCode } from "./components/VSCode";
 import {
   ExportToExcalidrawPlus,
   exportToExcalidrawPlus,
@@ -382,6 +383,7 @@ const ExcalidrawWrapper = () => {
   const { editorTheme, appTheme, setAppTheme } = useHandleAppTheme();
 
   const [langCode, setLangCode] = useAppLangCode();
+  const vsCode = useVSCode(excalidrawAPI, langCode);
 
   const editorInterface = useEditorInterface();
 
@@ -962,6 +964,7 @@ const ExcalidrawWrapper = () => {
       })}
     >
       <Excalidraw
+        {...vsCode}
         viewportStatusFrame={viewportStatusFrame}
         userToFollow={userToFollow}
         onChange={onChange}
@@ -1033,7 +1036,9 @@ const ExcalidrawWrapper = () => {
           );
         }}
         onLinkOpen={(element, event) => {
-          if (element.link && isElementLink(element.link)) {
+          if (isVSCodeElement(element)) {
+            event.preventDefault();
+          } else if (element.link && isElementLink(element.link)) {
             event.preventDefault();
             excalidrawAPI?.setViewport({
               target: element.link,
