@@ -50,6 +50,23 @@ async function main() {
         ? route.continue()
         : route.abort();
     });
+    const errors = new Map();
+    page.on("response", (response) => {
+      if (!isPreview(new URL(response.url()))) {
+        return;
+      }
+      const type = response.request().resourceType();
+      const status = response.status();
+      if (type === "document" || status >= 400) {
+        const key = `${type} HTTP ${status}`;
+        errors.set(key, (errors.get(key) || 0) + 1);
+      }
+    });
+    page.on("close", () => {
+      for (const [event, count] of errors) {
+        process.stdout.write(`Preview ${event} x${count}\n`);
+      }
+    });
     page.on("websocket", (socket) => {
       const url = new URL(socket.url());
       if (url.protocol === "wss:" && isPreview(url)) {

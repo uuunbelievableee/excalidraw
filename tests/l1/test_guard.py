@@ -205,6 +205,11 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.client.status()
         self.http.request.assert_called_once()
+        self.response.status = 404
+        for payload in (b"<html>Not Found</html>", b"null"):
+            self.response.read.return_value = payload
+            with self.assertRaises(ValueError):
+                self.client.status()
         self.response.status = 200
         for payload in (b"{}", b'{"sandbox": {}}', b"not JSON"):
             self.response.read.return_value = payload

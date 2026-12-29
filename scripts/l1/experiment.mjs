@@ -83,8 +83,8 @@ export function guardedFetch(directory, transport = fetch) {
 
 async function main() {
   const [directory, accessDir] = process.argv.slice(2);
-  const token = process.env.OPENLABS_TOKEN;
-  if (!directory || !accessDir || !token) {
+  const token = process.stdin.isTTY ? "" : readFileSync(0, "utf8");
+  if (!directory || !accessDir || !token || token.length > 4096) {
     throw new Error("Missing experiment configuration");
   }
   const { serve } = await import("./serve.mjs");

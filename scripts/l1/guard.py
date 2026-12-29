@@ -35,6 +35,9 @@ class OpenLabs:
                 connection.request("GET", API, headers=self.headers)
             response = connection.getresponse()
             if response.status == 404 and not stop:
+                # A generic web server's error page must not pass preflight.
+                if not isinstance(json.loads(response.read(65536)), dict):
+                    raise ValueError("Unexpected status response")
                 return {"sandbox": None}
             if not 200 <= response.status < 300:
                 raise ValueError(f"HTTP {response.status}")
@@ -121,6 +124,7 @@ def supervise(client, directory, seconds, cancelled):
     monotonic_end = time.monotonic() + seconds
     state, initial_usage = client.status()
     if state not in OFFLINE:
+        print("Preflight refused: machine not offline.", flush=True)
         raise ValueError("Machine is already active or transitioning")
 
     def active():
@@ -163,8 +167,8 @@ def main():
         "--dir", type=Path, required=True, help="New absolute private directory"
     )
     args = parser.parse_args()
-    token = os.environ.get("OPENLABS_TOKEN")
-    if not token:
+    token = "" if sys.stdin.isatty() else sys.stdin.read(4097)
+    if not token or len(token) > 4096:
         parser.error("Missing OpenLabs configuration")
     cancelled = False
 
