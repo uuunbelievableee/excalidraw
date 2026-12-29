@@ -320,7 +320,9 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_val
     assert run.call_count == 3
     exec(launch, {})
     argv = run.call_args.args[0]
-    assert argv[0] == server and str(argv[-1]).endswith("/ai-builder-l1")
+    assert argv[0] == server
+    assert "--ignore-last-opened" in argv
+    assert argv[argv.index("--vscode-option") + 1] == "default-folder=" + str(Path(tmp) / "ai-builder-l1")
     assert argv[argv.index("--user-data-dir") + 1] == root / "profile"
     assert "0.0.0.0:8080" in argv and "--disable-workspace-trust" in argv
     response.status = 200

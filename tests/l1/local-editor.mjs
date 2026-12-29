@@ -18,6 +18,7 @@ import { exerciseEditor } from "./editor-flow.mjs";
 
 let stage = "setup";
 const preview = "https://offline.daytonaproxy01.net";
+const useDefaultFolder = !process.argv.includes("--positional-folder");
 
 async function launch(root, password, workspace) {
   await mkdir(join(root, "data/User"), { recursive: true });
@@ -57,7 +58,13 @@ async function launch(root, password, workspace) {
       join(root, "data"),
       "--extensions-dir",
       join(root, "extensions"),
-      workspace,
+      ...(useDefaultFolder
+        ? [
+            "--ignore-last-opened",
+            "--vscode-option",
+            `default-folder=${workspace}`,
+          ]
+        : [workspace]),
     ],
     {
       cwd: root,
@@ -98,6 +105,15 @@ async function getAddress(child) {
 }
 
 async function exercise(page, origin, address, workspace, code) {
+  const documents = [];
+  page.on("response", (response) => {
+    if (
+      new URL(response.url()).origin === address &&
+      response.request().resourceType() === "document"
+    ) {
+      documents.push(response.status());
+    }
+  });
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin === origin || url.origin === address) {
@@ -111,7 +127,21 @@ async function exercise(page, origin, address, workspace, code) {
     }
     return route.abort();
   });
-  await exerciseEditor(page, origin, code, { workspace, verifyRestored: true });
+  try {
+    await exerciseEditor(page, origin, code, {
+      workspace,
+      verifyRestored: true,
+    });
+  } finally {
+    process.stdout.write(
+      `Local editor document status sequence: ${documents.join(", ")}\n`,
+    );
+  }
+  if (useDefaultFolder) {
+    assert.ok(
+      documents.length >= 2 && documents.every((status) => status !== 302),
+    );
+  }
 }
 
 async function main() {

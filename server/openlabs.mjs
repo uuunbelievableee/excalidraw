@@ -87,8 +87,11 @@ with (root / "service.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         raise SystemExit(0)
+    # Resolve the course folder inside VS Code, without an extra HTTP redirect
+    # or restoring another directory previously opened by a reviewer.
     subprocess.run([server, "--user-data-dir", profile, "--bind-addr", "0.0.0.0:${port}", "--auth", "none",
-                    "--disable-workspace-trust", "--disable-telemetry", "--disable-update-check", workspace],
+                    "--disable-workspace-trust", "--disable-telemetry", "--disable-update-check",
+                    "--ignore-last-opened", "--vscode-option", "default-folder=" + str(workspace)],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 '`;
 

@@ -4,6 +4,36 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+// Collect same-frame performance counters only. Never serialize navigation
+// entries, resource URLs, usernames, or the contents of an editor.
+async function reportAssets(iframe) {
+  const metrics = await iframe.locator(".monaco-workbench").evaluate((node) => {
+    const view = node.ownerDocument.defaultView;
+    const entries = view.performance.getEntriesByType("resource");
+    return ["workbench.js", "workbench.css", "nls.messages.js"].map((asset) => {
+      const item = entries.find((entry) =>
+        new view.URL(entry.name).pathname.endsWith(`/${asset}`),
+      );
+      if (!item) {
+        return { asset, observed: false };
+      }
+      const { transferSize, encodedBodySize, decodedBodySize } = item;
+      return {
+        asset,
+        transferSize,
+        encodedBodySize,
+        decodedBodySize,
+        startMs: Math.round(item.startTime),
+        firstByteMs: Math.round(item.responseStart),
+        endMs: Math.round(item.responseEnd),
+      };
+    });
+  });
+  process.stdout.write(
+    `Document-relative asset metrics ${JSON.stringify(metrics)}\n`,
+  );
+}
+
 // Never echo a Playwright error. It may include a signed preview or input value.
 export async function exerciseEditor(
   page,
@@ -31,7 +61,7 @@ export async function exerciseEditor(
     const input = page.getByTestId("vscode-access-code");
     await input.fill(code);
     const submit = performance.now();
-    await workbench(submit, () => input.press("Enter"));
+    await workbench(click, () => input.press("Enter"));
     await files.first().waitFor();
     stage = "create Python file";
     await files.first().hover();
@@ -40,18 +70,28 @@ export async function exerciseEditor(
     await filename.fill(fileName);
     await filename.press("Enter");
     stage = "save Python file";
-    const editor = iframe.locator(".editor-instance .monaco-editor").first();
+    // Both filenames are strictly controlled test names. Check the editor
+    // model, since the previous tab may remain visible during a transition.
+    const editorFor = (name) =>
+      iframe
+        .locator(
+          `.editor-instance .monaco-editor[data-uri$="/${name}"]:visible`,
+        )
+        .first();
+    const editor = editorFor(fileName);
     await editor.waitFor();
-    await iframe
-      .locator(".editor-instance .monaco-editor.focused")
+    await editor
+      .locator("textarea:focus, .native-edit-context:focus")
       .first()
-      .waitFor();
+      .waitFor({ state: "attached" });
     await keyboard.insertText('print("hello")');
-    const pythonLine = editor
-      .locator(".view-line")
-      .filter({ hasText: 'print("hello")' })
-      .first();
-    await pythonLine.waitFor();
+    const verifyLine = (model) =>
+      model
+        .locator(".view-line")
+        .filter({ hasText: /^print\("hello"\)$/ })
+        .first()
+        .waitFor();
+    await verifyLine(editor);
     process.stdout.write(
       `Editor input observed after ${elapsed(click)}ms from click, ${elapsed(
         submit,
@@ -78,12 +118,16 @@ export async function exerciseEditor(
         trigger(),
       ]);
       process.stdout.write(
-        `Gateway HTTP ${response.status()} after ${elapsed(start)}ms\n`,
+        `Gateway HTTP ${response.status()} after ${elapsed(
+          start,
+        )}ms from click\n`,
       );
       assert.ok(response.ok());
       stage = "workbench";
       await iframe.locator(".monaco-workbench").waitFor({ timeout: 30000 });
-      process.stdout.write(`Workbench visible after ${elapsed(start)}ms\n`);
+      process.stdout.write(
+        `Workbench visible after ${elapsed(start)}ms from click\n`,
+      );
     }
     async function terminal(from) {
       // Open a new shell even if a previous terminal has been restored.
@@ -104,7 +148,7 @@ export async function exerciseEditor(
     }
     // Read the terminal through VS Code's built-in Accessible View. This also
     // works with the default GPU renderer and without changing user settings.
-    async function output(pattern) {
+    async function output(pattern, precedingCommand) {
       const lines = iframe.locator(".accessible-view .view-line");
       for (let attempt = 0; attempt < 16; attempt++) {
         await delay(attempt === 0 ? 100 : 350);
@@ -113,7 +157,12 @@ export async function exerciseEditor(
         const visible = (await lines.allTextContents()).map((line) =>
           line.replaceAll("\u00a0", " ").trim(),
         );
-        const match = visible.find((line) => pattern.test(line));
+        const match = visible.find(
+          (line, index) =>
+            pattern.test(line) &&
+            (!precedingCommand ||
+              visible.slice(0, index).join("").endsWith(precedingCommand)),
+        );
         if (!match && (attempt === 2 || attempt === 15)) {
           const has = (re) => visible.some((line) => re.test(line));
           process.stdout.write(
@@ -145,12 +194,13 @@ export async function exerciseEditor(
     await terminal(click);
     stage = "execute Python";
     await command(`python3 ${fileName}`);
-    await output(/^hello$/);
+    await output(/^hello$/, `python3 ${fileName}`);
     process.stdout.write(
       `PASS saved file and Python output after ${elapsed(
         click,
       )}ms from click, ${elapsed(submit)}ms from authorization\n`,
     );
+    await reportAssets(iframe);
     stage = "start HTTP server";
     await command("python3 -m http.server 0 --bind 127.0.0.1");
     const match = (await output(/Serving HTTP on/)).match(/port (\d+)/);
@@ -174,18 +224,19 @@ export async function exerciseEditor(
     await workbench(start, () => button.click());
     stage = "reopened file and terminal";
     await iframe.getByText(fileName, { exact: true }).first().dblclick();
-    await pythonLine.waitFor();
+    await verifyLine(editor);
     process.stdout.write(
       `Reopened file content verified after ${elapsed(start)}ms\n`,
     );
     await editor.click({ position: { x: 90, y: 90 } });
     await terminal(start);
     await command(`python3 ${fileName}`);
-    await output(/^hello$/);
+    await output(/^hello$/, `python3 ${fileName}`);
 
     process.stdout.write(
       `PASS reload click to second Python output in ${elapsed(start)}ms\n`,
     );
+    await reportAssets(iframe);
     if (verifyRestored) {
       // Check the dedicated exercise directory for a prior test file without
       // executing any existing code or reporting file names and contents.
@@ -201,7 +252,7 @@ export async function exerciseEditor(
         .getByText(previous, { exact: true })
         .first()
         .waitFor();
-      await pythonLine.waitFor();
+      await verifyLine(editorFor(previous));
       process.stdout.write(
         "PASS earlier exercise file and expected Python line present\n",
       );

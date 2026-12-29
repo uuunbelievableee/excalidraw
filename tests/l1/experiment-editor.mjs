@@ -42,6 +42,8 @@ async function main() {
     });
     let start;
     let socketReceivedData = false;
+    let firstOrigin;
+    let documentSeen = false;
     let scripts = 0;
     let lastScript = 0;
     const delta = () => Math.round(performance.now() - start);
@@ -54,13 +56,24 @@ async function main() {
     };
     const errors = new Map();
     page.on("response", (response) => {
-      if (!isPreview(new URL(response.url()))) {
+      const url = new URL(response.url());
+      if (!isPreview(url)) {
         return;
       }
       const type = response.request().resourceType();
       const status = response.status();
       if (type === "document" && start !== undefined) {
         process.stdout.write(`Preview document HTTP ${status} +${delta()}ms\n`);
+        if (status === 200 && !documentSeen) {
+          documentSeen = true;
+          if (firstOrigin) {
+            process.stdout.write(
+              `Preview origin reused: ${url.origin === firstOrigin}\n`,
+            );
+          } else {
+            firstOrigin = url.origin;
+          }
+        }
       }
       if (type === "script" && start !== undefined) {
         scripts++;
@@ -95,6 +108,7 @@ async function main() {
         beginOpen(click) {
           report();
           start = click;
+          documentSeen = false;
           scripts = lastScript = 0;
           socketReceivedData = false;
         },
