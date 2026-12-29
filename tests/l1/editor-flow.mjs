@@ -80,18 +80,37 @@ export async function exerciseEditor(page, origin, code, { workspace } = {}) {
       await term
         .locator(".xterm-helper-textarea:focus")
         .waitFor({ state: "attached" });
+      // Remote shells can still be booting when xterm has keyboard focus.
+      await output(/[$#%❯➜>]\s*$/);
+      process.stdout.write("Fresh shell prompt observed\n");
     }
     // Read the terminal through VS Code's built-in Accessible View. This also
     // works with the default GPU renderer and without changing user settings.
     async function output(pattern) {
       const lines = iframe.locator(".accessible-view .view-line");
-      for (let attempt = 0; attempt < 12; attempt++) {
-        await delay(200);
+      for (let attempt = 0; attempt < 16; attempt++) {
+        await delay(350);
         await keyboard.press("Alt+F2");
         await lines.first().waitFor({ timeout: 3000 });
-        const match = (await lines.allTextContents())
-          .map((line) => line.replaceAll("\u00a0", " ").trim())
-          .find((line) => pattern.test(line));
+        const visible = (await lines.allTextContents()).map((line) =>
+          line.replaceAll("\u00a0", " ").trim(),
+        );
+        const match = visible.find((line) => pattern.test(line));
+        if (!match && (attempt === 2 || attempt === 15)) {
+          const has = (re) => visible.some((line) => re.test(line));
+          process.stdout.write(
+            `${JSON.stringify({
+              lines: visible.length,
+              echoed: visible.some((line) => line.includes(fileName)),
+              missingFile: has(/No such file|can't open file/),
+              missingPython: has(/command not found|python3: not found/),
+              syntax: has(/SyntaxError/),
+              prompt: has(/[$#%❯➜>]/),
+              hello: has(/hello/),
+              error: has(/error|failed/i),
+            })}\n`,
+          );
+        }
         await keyboard.press("Escape");
         await lines.first().waitFor({ state: "hidden" });
         if (match) {
@@ -145,7 +164,11 @@ export async function exerciseEditor(page, origin, code, { workspace } = {}) {
     process.stdout.write(
       `PASS reload click to second Python output in ${elapsed(start)}ms\n`,
     );
-  } catch {
+  } catch (error) {
+    const location = error.stack?.match(/editor-flow\.mjs:(\d+):/);
+    if (location) {
+      process.stderr.write(`Failed check at line ${location[1]}\n`);
+    }
     throw new Error(`Failed during ${stage}`);
   }
 }
