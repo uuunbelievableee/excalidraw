@@ -134,23 +134,31 @@ export async function createEvidence({
       data.performanceNote = note;
       last = performance.now();
     },
-    async pass(id, page, actual) {
+    async pass(id, page, actual, { partial = false } = {}) {
       const step = steps.find((item) => item.id === id);
-      if (!step || id === "10" || step.status !== "untested") {
+      if (!step || id === "10" || step.status !== "untested" || step.image) {
         throw new Error("Invalid stage");
       }
       const ms = elapsed(last);
       if (!(await snapshot(page, join(dir, `${id}.png`), false))) {
         throw new Error("No safe capture");
       }
-      Object.assign(step, { actual, ms, image: true, status: "pass" });
+      Object.assign(step, {
+        actual,
+        ms,
+        image: true,
+        status: partial ? "untested" : "pass",
+      });
       await save();
       last = performance.now();
     },
-    async fail(page, reason) {
+    async fail(page, reason, id) {
       const ms = elapsed(last);
       const failed = steps.find(
-        (item) => item.status === "untested" && item.id !== "10",
+        (item) =>
+          item.status === "untested" &&
+          item.id !== "10" &&
+          (!id || item.id === id),
       );
       if (failed) {
         Object.assign(failed, { ms, actual: reason, status: "fail" });

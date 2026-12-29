@@ -68,7 +68,10 @@ const errors = {
   ],
   timeout: ["The editor took too long to start.", "编辑器启动超时。"],
   unavailable: ["Could not connect to the editor.", "无法连接到编辑器。"],
-  disabled: ["VS Code is currently unavailable.", "VS Code 暂时不可用。"],
+  disabled: [
+    "Cloud VS Code is disabled on this site. You can still use the whiteboard.",
+    "本站尚未启用云端 VS Code，白板仍可使用。",
+  ],
   forbidden: ["Access denied. Check your permissions.", "没有访问权限。"],
   rate_limit: [
     "Too many attempts. Please wait before retrying.",
