@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "learn/l1-redo-20261229": false
+    }
+  },
   "functions": {
     "api/sandbox.mjs": {
       "maxDuration": 60

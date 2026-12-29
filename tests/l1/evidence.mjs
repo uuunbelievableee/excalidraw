@@ -1,0 +1,181 @@
+import { execFileSync } from "node:child_process";
+import { lstat, mkdir, mkdtemp, rename, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+
+import { renderReport } from "./render-report.mjs";
+
+const checks = [
+  ["白板首次加载", "画布与 VS Code 入口可见，尚未请求开机。"],
+  ["点击 Vs 与启动状态", "点击后进入授权或连接状态，检查网关响应。"],
+  ["VS Code 工作台", "工作台和文件树可见，预览文档及 WebSocket 正常。"],
+  ["新建与保存", "创建 hello.py，保存后核对文件内容。"],
+  ["Python 执行", "新终端执行文件，输出 hello。"],
+  ["Ctrl+C 中断", "中断回环 HTTP 服务后，终端能继续执行命令。"],
+  ["拖动与缩放", "同一元素位置和尺寸改变，工作台未被重新加载。"],
+  ["刷新与重开", "恢复同一元素，显式点击后重新进入工作台。"],
+  ["持久化与复跑", "打开同一文件并重新执行，核对代码与输出。"],
+  ["异常现场", "遇到异常时保留经隐私处理的现场与失败阶段。"],
+];
+
+const repo = resolve(import.meta.dirname, "../..");
+const elapsed = (since) => Math.round(performance.now() - since);
+
+// Only capture a fresh, controlled whiteboard. Never include browser chrome,
+// credential fields, platform overlays, or an unknown third-party document.
+async function snapshot(page, path, failure) {
+  if (
+    !page ||
+    page.isClosed() ||
+    !(await page.locator("canvas.interactive").isVisible())
+  ) {
+    return false;
+  }
+  const mask = [
+    page.locator(
+      'input, textarea, [contenteditable=true], .vscode-access, iframe:not([title="VS Code"]), vercel-live-feedback',
+    ),
+  ];
+  const embedded = page.locator('iframe[title="VS Code"]');
+  if (await embedded.count()) {
+    const local = await embedded.first().evaluate((node) => {
+      try {
+        const url = new node.ownerDocument.defaultView.URL(node.src);
+        return (
+          url.hostname === "offline.daytonaproxy01.net" &&
+          url.pathname === "/" &&
+          !url.search
+        );
+      } catch {
+        return false;
+      }
+    });
+    if (failure || !local) {
+      mask.push(embedded);
+    } else {
+      mask.push(
+        page
+          .frameLocator('iframe[title="VS Code"]')
+          .locator(
+            "input[type=password], .notifications-toasts, .monaco-hover, .quick-input-widget, .accounts-viewbar, .titlebar-left, .statusbar-item.remote-kind",
+          ),
+      );
+    }
+  }
+  const bytes = await page.screenshot({
+    mask,
+    maskColor: "#29384c",
+    type: "png",
+    timeout: 8000,
+    caret: "hide",
+  });
+  await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+  return true;
+}
+
+export async function createEvidence({
+  title,
+  mode,
+  issues = [],
+  version,
+  expectations = {},
+}) {
+  const root = join(repo, ".l1-evidence");
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  if (!(await lstat(root)).isDirectory()) {
+    throw new Error("Invalid evidence root");
+  }
+  const startedAt = new Date().toISOString();
+  const dir = await mkdtemp(
+    join(root, `${startedAt.slice(0, 19).replaceAll(":", "")}Z-`),
+  );
+  const start = performance.now();
+  let last = start;
+  const steps = checks.map(([name, expected], index) => {
+    const id = String(index + 1).padStart(2, "0");
+    return {
+      id,
+      title: name,
+      expected: expectations[id] ?? expected,
+      actual: "本轮未验证。",
+      status: "untested",
+      ms: null,
+      image: false,
+    };
+  });
+  const data = {
+    title,
+    mode,
+    issues: [...issues],
+    version:
+      version ??
+      execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim(),
+    startedAt,
+    totalMs: 0,
+    performanceMs: null,
+    performanceNote: "尚无独立的无截图启动计时样本。",
+    steps,
+  };
+  const dest = join(dir, "index.html");
+  async function save() {
+    data.totalMs = elapsed(start);
+    await writeFile(join(dir, "partial.html"), renderReport(data), {
+      mode: 0o600,
+    });
+    await rename(join(dir, "partial.html"), dest);
+  }
+  await save();
+  process.stdout.write(`Evidence report ${dest}\n`);
+  return {
+    setTiming(ms, note) {
+      data.performanceMs = ms;
+      data.performanceNote = note;
+      last = performance.now();
+    },
+    async pass(id, page, actual) {
+      const step = steps.find((item) => item.id === id);
+      if (!step || id === "10" || step.status !== "untested") {
+        throw new Error("Invalid stage");
+      }
+      const ms = elapsed(last);
+      if (!(await snapshot(page, join(dir, `${id}.png`), false))) {
+        throw new Error("No safe capture");
+      }
+      Object.assign(step, { actual, ms, image: true, status: "pass" });
+      await save();
+      last = performance.now();
+    },
+    async fail(page, reason) {
+      const ms = elapsed(last);
+      const failed = steps.find(
+        (item) => item.status === "untested" && item.id !== "10",
+      );
+      if (failed) {
+        Object.assign(failed, { ms, actual: reason, status: "fail" });
+      }
+      const image = await snapshot(page, join(dir, "10.png"), true).catch(
+        () => false,
+      );
+      Object.assign(steps[9], {
+        status: "fail",
+        ms,
+        actual: image ? reason : `${reason} 无可安全保存的白板画面。`,
+        image,
+      });
+      data.issues.push(reason);
+      await save();
+    },
+    async finish() {
+      if (steps[9].status === "untested") {
+        Object.assign(steps[9], {
+          status: "na",
+          actual: "本轮已执行步骤未出现异常。",
+        });
+      }
+      await save();
+      return dest;
+    },
+  };
+}

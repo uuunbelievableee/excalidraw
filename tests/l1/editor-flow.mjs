@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { checkRestored, moveAndResize } from "./editor-geometry.mjs";
+
 // Collect same-frame performance counters only. Never serialize navigation
 // entries, resource URLs, usernames, or the contents of an editor.
 async function reportAssets(iframe) {
@@ -39,7 +41,14 @@ export async function exerciseEditor(
   page,
   origin,
   code,
-  { workspace, beginOpen, verifyRestored = false } = {},
+  {
+    workspace,
+    beginOpen,
+    verifyRestored = false,
+    evidence,
+    network,
+    releaseStart,
+  } = {},
 ) {
   let stage = "setup";
   const fileName = workspace
@@ -55,14 +64,58 @@ export async function exerciseEditor(
     stage = "enrollment";
     await page.goto(origin, { waitUntil: "domcontentloaded" });
     await button.click({ trial: true });
+    if (evidence) {
+      stage = "whiteboard";
+      await page.locator("canvas.interactive").waitFor();
+      assert.equal(network.requests, 0);
+      assert.equal(await page.locator('iframe[title="VS Code"]').count(), 0);
+      await evidence.pass(
+        "01",
+        page,
+        "交互画布与 VS Code 按钮可见，开机请求为 0 次。",
+      );
+    }
+    stage = "enrollment";
     const click = performance.now();
     beginOpen?.(click);
     await button.click();
     const input = page.getByTestId("vscode-access-code");
     await input.fill(code);
     const submit = performance.now();
-    await workbench(click, () => input.press("Enter"));
+    await workbench(click, async () => {
+      if (!evidence) {
+        return input.press("Enter");
+      }
+      try {
+        stage = "startup";
+        assert.deepEqual(network.responses, [401]);
+        await Promise.all([
+          page.waitForRequest(`${origin}/api/sandbox`),
+          input.press("Enter"),
+        ]);
+        await input.waitFor({ state: "detached" });
+        await page.getByText("Connecting to the cloud workspace…").waitFor();
+        assert.equal(await button.isDisabled(), true);
+        await evidence.pass(
+          "02",
+          page,
+          "匿名请求返回 401。提交授权后已请求工作区，显示连接状态，启动按钮暂时禁用。",
+        );
+      } finally {
+        // Only the local screenshot run holds the simulated start response.
+        releaseStart?.();
+      }
+    });
     await files.first().waitFor();
+    if (evidence) {
+      assert.deepEqual(network.responses, [401, 200]);
+      assert.ok(network.documents > 0 && network.sockets > 0);
+      await evidence.pass(
+        "03",
+        page,
+        "网关与编辑器文档均返回 200，收到 WebSocket 数据，工作台和文件树可见。",
+      );
+    }
     stage = "create Python file";
     await files.first().hover();
     await iframe.locator(".codicon-new-file").first().click();
@@ -110,6 +163,20 @@ export async function exerciseEditor(
         await delay(100);
       }
       assert.ok((await readFile(file, "utf8")).trim() === 'print("hello")');
+    }
+    if (evidence) {
+      await iframe
+        .locator(".tab.active:not(.dirty)")
+        .getByText(fileName, { exact: true })
+        .first()
+        .waitFor();
+      await evidence.pass(
+        "04",
+        page,
+        workspace
+          ? '新建 hello.py，编辑器和本机文件均包含 print("hello")。'
+          : "新建测试文件，编辑器显示预期代码，保存后未保存标志消失。",
+      );
     }
     async function workbench(start, trigger) {
       stage = "gateway";
@@ -192,9 +259,15 @@ export async function exerciseEditor(
     }
     stage = "open terminal";
     await terminal(click);
+    const startupMs = elapsed(click);
     stage = "execute Python";
     await command(`python3 ${fileName}`);
     await output(/^hello$/, `python3 ${fileName}`);
+    await evidence?.pass(
+      "05",
+      page,
+      "在新终端执行 Python，已核对命令和紧随其后的独立输出行 hello。",
+    );
     process.stdout.write(
       `PASS saved file and Python output after ${elapsed(
         click,
@@ -216,12 +289,55 @@ export async function exerciseEditor(
       await assert.rejects(fetch(server));
     }
     process.stdout.write("PASS Python stdout, HTTP listener and Ctrl+C\n");
+    let expectedGeometry;
+    if (evidence) {
+      // Require the shell to accept a new command after Ctrl+C.
+      await command("echo ready");
+      await output(/^ready$/, "echo ready");
+      await evidence.pass(
+        "06",
+        page,
+        workspace
+          ? "回环服务先返回 200。按 Ctrl+C 后收到中断提示，端口关闭，终端执行下一条命令并输出 ready。"
+          : "回环服务启动。按 Ctrl+C 后收到中断提示，终端执行下一条命令并输出 ready。",
+      );
+      stage = "move and resize";
+      const documents = network.documents;
+      const { initial, resized } = await moveAndResize(page);
+      expectedGeometry = resized;
+      assert.equal(network.documents, documents);
+      await iframe.locator(".monaco-workbench").waitFor();
+      const size = (v) => `${Math.round(v.width)} × ${Math.round(v.height)}`;
+      await evidence.pass(
+        "07",
+        page,
+        `画布中的编辑器已向右下方移动，尺寸从 ${size(initial)} 缩至 ${size(
+          resized,
+        )}。文档未重新加载。`,
+      );
+    }
     stage = "reopen";
+    const sockets = network?.sockets;
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByTestId("vscode-open").waitFor();
+    if (evidence) {
+      assert.equal(network.requests, 2);
+      await checkRestored(page, expectedGeometry);
+    }
     const start = performance.now();
     beginOpen?.(start);
     await workbench(start, () => button.click());
+    if (evidence) {
+      await files.first().waitFor();
+      await checkRestored(page, expectedGeometry);
+      assert.deepEqual(network.responses, [401, 200, 200]);
+      assert.ok(network.sockets > sockets);
+      await evidence.pass(
+        "08",
+        page,
+        "刷新时没有自动开机，元素标识、位置与尺寸一致。再次点击后复用授权，工作台恢复并收到新的 WebSocket 数据。",
+      );
+    }
     stage = "reopened file and terminal";
     await iframe.getByText(fileName, { exact: true }).first().dblclick();
     await verifyLine(editor);
@@ -232,6 +348,11 @@ export async function exerciseEditor(
     await terminal(start);
     await command(`python3 ${fileName}`);
     await output(/^hello$/, `python3 ${fileName}`);
+    await evidence?.pass(
+      "09",
+      page,
+      "刷新后重新打开同一文件，代码未变。在新终端再次执行 Python，命令之后输出 hello。",
+    );
 
     process.stdout.write(
       `PASS reload click to second Python output in ${elapsed(start)}ms\n`,
@@ -257,6 +378,8 @@ export async function exerciseEditor(
         "PASS earlier exercise file and expected Python line present\n",
       );
     }
+    // A screenshot run has no valid performance sample.
+    return { startupMs: evidence ? null : startupMs };
   } catch (error) {
     const location = error.stack?.match(/editor-flow\.mjs:(\d+):/);
     if (location) {

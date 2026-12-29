@@ -56,6 +56,9 @@ export function guardedFetch(directory, transport = fetch) {
     if (remaining() < 30000) {
       throw new Error("Insufficient experiment time");
     }
+    if (existsSync(marker) || existsSync(uncertain)) {
+      throw new Error("Experiment start already attempted");
+    }
     // The guard can see a pending request even if this process exits.
     // Never overwrite another attempt or a previously accepted start.
     writeFileSync(pending, "", { flag: "wx", mode: 0o600 });

@@ -118,6 +118,9 @@ def run(directory, token, seconds, *, save_to=None, resume_only=False):
             print("Project keychain entry saved and verified.", flush=True)
             if guard.poll() is not None or time.time() >= deadline - 30:
                 raise RuntimeError("Experiment window closed")
+        # The optional evidence pass must check the same live guard and deadline.
+        with os.fdopen(os.open(directory / "guard.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as info:
+            json.dump({"state": str(guard_dir)}, info)
         command = ["node", "scripts/l1/experiment.mjs", str(guard_dir), str(directory)]
         if resume_only:
             command.append("--resume-only")
@@ -134,6 +137,7 @@ def run(directory, token, seconds, *, save_to=None, resume_only=False):
             service.terminate()
         if guard.wait(timeout=110) != 0:
             raise RuntimeError("Guard could not confirm closure")
+        (directory / "guard.json").unlink(missing_ok=True)
         for marker in ("start.requested", "start.pending", "start.uncertain"):
             (guard_dir / marker).unlink(missing_ok=True)
         guard_dir.rmdir()

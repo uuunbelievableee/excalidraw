@@ -13,6 +13,7 @@ __pycache__/
 .history
 .idea
 .vercel
+/.l1-evidence/
 .vscode
 .yarn
 *.log

@@ -36,6 +36,7 @@ async function launch(root, password, workspace) {
       "extensions.autoCheckUpdates": false,
       "extensions.autoUpdate": false,
       "terminal.integrated.defaultProfile.osx": "L1",
+      "terminal.integrated.env.osx": { PS1: "L1 $ ", HISTFILE: "/dev/null" },
       "terminal.integrated.profiles.osx": {
         L1: { path: "/bin/bash", args: ["--noprofile", "--norc"] },
       },
@@ -71,6 +72,7 @@ async function launch(root, password, workspace) {
       env: {
         PATH: process.env.PATH,
         LANG: "en_US.UTF-8",
+        HOME: root,
         SHELL: "/bin/bash",
         PASSWORD: password,
         TMPDIR: root,
@@ -104,14 +106,43 @@ async function getAddress(child) {
   });
 }
 
-async function exercise(page, origin, address, workspace, code) {
+async function exercise(
+  page,
+  origin,
+  address,
+  workspace,
+  code,
+  evidence,
+  releaseStart,
+) {
   const documents = [];
+  const network = { requests: 0, responses: [], sockets: 0, documents: 0 };
+  if (evidence) {
+    page.on("request", (request) => {
+      if (request.url() === `${origin}/api/sandbox`) {
+        network.requests++;
+      }
+    });
+    page.on("websocket", (socket) => {
+      if (new URL(socket.url()).host === new URL(address).host) {
+        socket.once("framereceived", () => {
+          network.sockets++;
+        });
+      }
+    });
+  }
   page.on("response", (response) => {
+    if (evidence && response.url() === `${origin}/api/sandbox`) {
+      network.responses.push(response.status());
+    }
     if (
       new URL(response.url()).origin === address &&
       response.request().resourceType() === "document"
     ) {
       documents.push(response.status());
+      if (response.status() === 200) {
+        network.documents++;
+      }
     }
   });
   await page.route("**/*", (route) => {
@@ -127,9 +158,13 @@ async function exercise(page, origin, address, workspace, code) {
     }
     return route.abort();
   });
+  let result;
   try {
-    await exerciseEditor(page, origin, code, {
+    result = await exerciseEditor(page, origin, code, {
       workspace,
+      evidence,
+      network,
+      releaseStart,
       verifyRestored: true,
     });
   } finally {
@@ -142,12 +177,11 @@ async function exercise(page, origin, address, workspace, code) {
       documents.length >= 2 && documents.every((status) => status !== 302),
     );
   }
+  return result;
 }
 
-async function main() {
-  if (!process.argv[2] || process.platform !== "darwin") {
-    throw new Error("macOS binary required");
-  }
+async function run(report, capture = false) {
+  const start = capture ? Promise.withResolvers() : undefined;
   const root = await mkdtemp(join(tmpdir(), "l1-editor-"));
   const workspace = join(root, "workspace");
   const password = randomBytes(32).toString("hex");
@@ -169,10 +203,15 @@ async function main() {
           grants: grant.verifier,
           signingKey: randomBytes(32).toString("base64url"),
         },
-        () => ({
-          url: `${preview}/`,
-          expiresAt: new Date(Date.now() + 3600000).toISOString(),
-        }),
+        async () => {
+          if (start) {
+            await start.promise;
+          }
+          return {
+            url: `${preview}/`,
+            expiresAt: new Date(Date.now() + 3600000).toISOString(),
+          };
+        },
       ),
     );
     stage = "local authentication";
@@ -191,8 +230,27 @@ async function main() {
     });
     assert.ok(login.status() === 302);
     stage = "editor";
-    await exercise(page, board.origin, address, workspace, grant.code);
+    return await exercise(
+      page,
+      board.origin,
+      address,
+      workspace,
+      grant.code,
+      capture ? report : undefined,
+      start?.resolve,
+    );
+  } catch (error) {
+    const step = /^Failed during [A-Za-z ]+$/.test(error.message)
+      ? error.message.slice("Failed during ".length)
+      : stage;
+    const kind = capture ? "截图轮" : "独立计时轮";
+    await report?.fail(
+      page,
+      `${kind}在 ${step} 阶段未通过检查，后续步骤未验证。`,
+    );
+    throw error;
   } finally {
+    start?.resolve();
     await browser?.close();
     board?.close();
     if (child?.pid && child.exitCode === null) {
@@ -202,6 +260,38 @@ async function main() {
       child.stdout.destroy();
     }
     await rm(root, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  if (!process.argv[2] || process.platform !== "darwin") {
+    throw new Error("macOS binary required");
+  }
+  if (!process.argv.includes("--evidence")) {
+    return run();
+  }
+  const { createEvidence } = await import("./evidence.mjs");
+  const report = await createEvidence({
+    title: "本机编辑器验收",
+    mode: "本机真实 code-server · 模拟 OpenLabs",
+    issues: [
+      "使用本机已启动的编辑器和模拟云端预览。未验证线上启动、停机恢复或真实链接过期。",
+      "第二轮只采集截图。为稳定记录连接状态，模拟平台在第二步截图完成后才返回预览。该等待未计入启动性能。",
+    ],
+  });
+  try {
+    process.stdout.write("Timing run without screenshots\n");
+    const { startupMs } = await run(report);
+    report.setTiming(
+      startupMs,
+      "第一轮独立计时，含首次自动授权、编辑器输入和新终端提示符。仅代表本机运行中的编辑器，浏览器拦截已关闭缓存。",
+    );
+    process.stdout.write(
+      "Evidence run in a fresh workspace, excluded from timing\n",
+    );
+    await run(report, true);
+  } finally {
+    await report.finish();
   }
 }
 main().catch((error) => {

@@ -231,6 +231,7 @@ test("an interrupted attempt permits shutdown checks only", async (t) => {
   setReady(60000);
   await assert.rejects(open, /Lost response/);
   assert.ok(marked("uncertain") && !marked("pending"));
+  await assert.rejects(open, /already attempted/);
   await assert.rejects(exec, /Not started/);
 });
 
@@ -244,7 +245,7 @@ test("an explicit refusal after cutoff removes the pending shutdown claim", asyn
   assert.ok(!marked("pending") && !marked("requested") && !marked("uncertain"));
 });
 
-test("overlapping starts and a later refusal cannot erase prior ownership", async (t) => {
+test("overlapping and repeated starts cannot restart an experiment", async (t) => {
   let accept;
   const first = new Promise((resolve) => {
     accept = resolve;
@@ -262,7 +263,8 @@ test("overlapping starts and a later refusal cannot erase prior ownership", asyn
   assert.equal(calls, 1);
   accept(new Response());
   await starting;
-  await open();
+  await assert.rejects(open, /already attempted/);
+  assert.equal(calls, 1);
   assert.ok(marked("requested") && !marked("pending"));
   assert.equal((await exec()).status, 409);
 });
