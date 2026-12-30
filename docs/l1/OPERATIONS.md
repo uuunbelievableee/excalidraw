@@ -1,5 +1,9 @@
 # L1 使用、部署与恢复
 
+## 当前正式入口
+
+[独立项目默认域](https://ai-builder-l1-redo-20261229.vercel.app) 已上线。版本 `fc23f1cb`。日常版本仅配置下表四项服务端变量，验收变量与临时访问均已收回。完整运行不需本地守卫或开发机在线。应使用默认域，同一项目的其他访问地址可能受登录保护且不符合来源校验。
+
 ## 评审与日常使用
 
 1. 用桌面浏览器打开交付域名。点击白板左上角 **VS Code**，窄屏显示 **Vs**。第一次使用时，在授权框内提交分配给自己的访问口令。只在核对过的交付域名输入。口令由交付者通过私密渠道单独交付。
@@ -12,9 +16,9 @@
 
 ## 当前独立 Preview
 
-[访问安全 Preview](https://ai-builder-l1-redo-20261229-cjjsfqhtr-unbelievable1.vercel.app)。标准包 `999754e1`，Vercel 核实为 READY。匿名访问 302，临时管理员检查首页与版本均为 200，开机接口 503。检查权限已撤销，项目无环境变量与临时访问权限。需有该项目访问权，不能用此入口为老师开机。保留[前一份安全 Preview](https://ai-builder-l1-redo-20261229-kygyvqres-unbelievable1.vercel.app)。真实试验使用同一项目另行部署的限时版本，已停机并撤下临时应用与浏览器。请勿把临时站或历史版本作为正式入口。参见[老师使用说明](REVIEWER.md)、[发布和回滚清单](RELEASE.md)和[验收报告](ACCEPTANCE.md)。
+[访问安全 Preview](https://ai-builder-l1-redo-20261229-cjjsfqhtr-unbelievable1.vercel.app)。标准包 `999754e1`，Vercel 核实为 READY。匿名访问 302，临时管理员检查首页与版本均为 200，开机接口 503。当时的检查权限已撤销，现有正式变量不向 Preview 下发。需有该项目访问权，不能用此入口为老师开机。保留[前一份安全 Preview](https://ai-builder-l1-redo-20261229-kygyvqres-unbelievable1.vercel.app)。真实试验使用同一项目另行部署的限时版本，已停机并撤下临时应用与浏览器。请勿把临时站或历史版本作为正式入口。参见[老师使用说明](REVIEWER.md)、[发布和回滚清单](RELEASE.md)和[验收报告](ACCEPTANCE.md)。
 
-新项目 `ai-builder-l1-redo-20261229` 已完成强制首次部署。唯一生产占位包为空白静态文件及全路径拒绝配置，没有应用或别名。不要再次发布占位页。部署应用时在独立候选目录明确指定 `vercel deploy --environment preview --project ai-builder-l1-redo-20261229 --dry --json`，先逐项复核路径、体积和摘要，再按当次发布许可将预检参数换为 `--archive=tgz`。回查目标为 Preview、保护生效、未绑定旧仓库和生产域名。不要移除本分支禁用 Git 自动部署的规则。
+新项目 `ai-builder-l1-redo-20261229` 已完成强制首次部署。最初的占位包仅为空白静态文件及全路径拒绝配置，已保留为历史版本。不要再次发布占位页。部署应用时在独立候选目录明确指定 `vercel deploy --environment preview --project ai-builder-l1-redo-20261229 --dry --json`，先逐项复核路径、体积和摘要，再按当次发布许可将预检参数换为 `--archive=tgz`。回查目标为 Preview、保护生效、未绑定旧仓库和生产域名。不要移除本分支禁用 Git 自动部署的规则。
 
 ## 课程域名
 
