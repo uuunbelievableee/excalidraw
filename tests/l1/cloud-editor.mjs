@@ -5,15 +5,18 @@ import assert from "node:assert/strict";
 import { exerciseEditor } from "./editor-flow.mjs";
 import { createEvidence } from "./evidence.mjs";
 
-function previewHost(origin) {
+const productionOrigin = "https://ai-builder-l1-redo-20261229.vercel.app";
+
+function boardHost(origin) {
   const url = new URL(origin);
   assert.ok(
     url.protocol === "https:" &&
       origin === url.origin &&
       !url.port &&
-      /^ai-builder-l1-redo-20261229-[a-z0-9-]+\.vercel\.app$/.test(
-        url.hostname,
-      ),
+      (origin === productionOrigin ||
+        /^ai-builder-l1-redo-20261229-[a-z0-9-]+\.vercel\.app$/.test(
+          url.hostname,
+        )),
   );
   return url.hostname;
 }
@@ -21,7 +24,7 @@ function previewHost(origin) {
 export async function openBrowser(origin) {
   assert.ok(!process.env.DEBUG && !process.env.PWDEBUG);
   const host = origin
-    ? previewHost(origin)
+    ? boardHost(origin)
     : "ai-builder-l1-redo-20261229-*.vercel.app";
   // Do not use request interception, a local proxy or persistent profiles.
   const { chromium } = await import("playwright-core");
@@ -391,16 +394,18 @@ function setTiming(evidence, timing, suffix = "") {
   );
 }
 
-// Exercise Excalidraw's actual Save As command after the interaction test.
+// Exercise Excalidraw's actual Save As command on the selected board element.
 // Replace only the OS picker with an in-memory destination. An unexpected
 // sensitive export must not be persisted, logged or returned from the page.
-export async function checkExport(page) {
-  await page.getByTestId("vscode-select").click();
+export async function checkExport(page, { selected = false } = {}) {
+  if (!selected) {
+    await page.getByTestId("vscode-select").click();
+  }
   const canvas = page.locator("canvas.interactive");
   const state = await canvas.evaluateHandle((node) => {
     const view = node.ownerDocument.defaultView;
     const allowed = (value) =>
-      !/(?:daytonaproxy01|__host-l1|openlabs_token|x-vercel-protection|_vercel_share|\bbearer\s|\b[a-z0-9-]{1,24}\.[\w-]{43}\b)/i.test(
+      !/(?:daytonaproxy01|__host-l1|openlabs_token|x-vercel-protection|_vercel_share|\bbearer\s|\b[a-z0-9-]{1,24}\.[\w-]{43}(?![\w-]))/i.test(
         value,
       );
     const marker = (items) =>
@@ -509,15 +514,25 @@ function watchGuard(page, check) {
   return timer;
 }
 
-function newReport(version, temporary, previousMs = 0, interrupted = false) {
+function newReport(
+  { origin, version },
+  temporary,
+  previousMs = 0,
+  interrupted = false,
+) {
+  const production = origin === productionOrigin;
   return createEvidence({
     title: "独立评审 · 云端工作台验收",
-    mode: "受保护 Vercel Preview · 真实 OpenLabs",
+    mode: production
+      ? "Vercel Production 默认域名 · 真实 OpenLabs"
+      : "受保护 Vercel Preview · 真实 OpenLabs",
     version,
     temporary,
     previousMs,
     issues: [
-      "本轮检查受控评审入口，未进行实际关机试验。",
+      production
+        ? "全新云端浏览器直接访问正式白板，使用限时评审授权和隔离目录。未进行实际关机试验。"
+        : "本轮检查受控评审入口，未进行实际关机试验。",
       "计时轮使用随机 Python 文件。截图轮应使用同一机器、全新浏览器和新建 hello.py，不能据截图轮推算停机恢复速度。",
       "截图仅显示允许的测试内容。尚未验证自然过期和平台长时空闲判停。",
       ...(previousMs && !interrupted
@@ -547,14 +562,15 @@ export async function runPass({
   capture = false,
   evidence,
 }) {
-  previewHost(origin);
+  const host = boardHost(origin);
+  const production = origin === productionOrigin;
   assert.ok(!process.env.DEBUG && !process.env.PWDEBUG);
   assert.ok(/^l1-review-[a-f0-9]{12}$/.test(workspaceName));
   assert.ok(/^[a-f0-9]{7,40}$/.test(version));
   const started = performance.now();
   const separate = !evidence;
   if (capture && separate) {
-    evidence = await newReport(version, true, timing?.durationMs);
+    evidence = await newReport({ origin, version }, true, timing?.durationMs);
     setTiming(evidence, timing);
   }
   let stage = capture ? "截图轮访问入口" : "计时轮访问入口";
@@ -577,15 +593,48 @@ export async function runPass({
     const observed = measure(page, origin);
     network = observed.network;
     timer = watchGuard(page, check);
-    await enter(page);
+    if (production) {
+      // No platform sign-in or preview access cookie is part of this flow.
+      assert.equal((await page.context().cookies()).length, 0);
+    } else {
+      await enter(page);
+    }
     await check();
     const code = await accessCode(capture);
     stage = capture ? "截图轮交互" : "计时轮交互";
+    let captureEvidence = capture ? evidence : undefined;
+    if (production && capture) {
+      captureEvidence = {
+        async pass(id, ...args) {
+          await evidence.pass(id, ...args);
+          if (/^0[1-9]$/.test(id)) {
+            process.stdout.write(`Capture completed ${id}\n`);
+          }
+          if (id === "07") {
+            // The board already has focus after resizing. Preserve independent
+            // export evidence even when a subsequent reconnect is interrupted.
+            result.exportVerified = await checkExport(page, { selected: true })
+              .then(() => true)
+              .catch(() => false);
+            process.stdout.write(
+              `Scene export verified ${result.exportVerified}\n`,
+            );
+            setTiming(
+              evidence,
+              timing,
+              result.exportVerified
+                ? "移动缩放后已核对存储与内存导出，未见预览地址或可识别的授权字段。"
+                : "移动缩放后的存储与内存导出检查未通过。",
+            );
+          }
+        },
+      };
+    }
     const sample = await exercise(page, origin, code, {
       cloudWorkspace: workspaceName,
       beginOpen: observed.beginOpen,
       network,
-      evidence: capture ? evidence : undefined,
+      evidence: captureEvidence,
       onSample: capture
         ? undefined
         : (sample) => {
@@ -597,6 +646,20 @@ export async function runPass({
       network.direct && network.requests === 3 && network.opens.length === 2,
     );
     assert.deepEqual(network.responses, [401, 200, 200]);
+    if (production) {
+      const cookies = await page.context().cookies(origin);
+      assert.ok(
+        cookies.some(
+          (item) =>
+            item.name === "__Host-l1" &&
+            item.domain === host &&
+            item.path === "/" &&
+            item.httpOnly &&
+            item.secure &&
+            item.sameSite === "Strict",
+        ),
+      );
+    }
     assert.ok(
       network.opens.every(
         (row) =>
@@ -612,8 +675,12 @@ export async function runPass({
       process.stdout.write(`Review metrics ${JSON.stringify(result)}\n`);
     } else {
       stage = "白板存储与导出检查";
-      await checkExport(page);
-      result.exportVerified = true;
+      if (production) {
+        assert.equal(result.exportVerified, true);
+      } else {
+        await checkExport(page);
+        result.exportVerified = true;
+      }
       setTiming(
         evidence,
         timing,
@@ -628,11 +695,12 @@ export async function runPass({
       ? "页面已关闭，请核对独立守卫状态。"
       : `${stage}${step ? `（${step}）` : ""}未通过。`;
     problem = new ReviewPassError(reason);
+    problem.exportVerified = result.exportVerified;
     problem.network = cleanNetwork(network);
     problem.partial = cleanSample(partial);
     try {
       evidence ??= await newReport(
-        version,
+        { origin, version },
         true,
         Math.round(performance.now() - started),
         true,
@@ -671,7 +739,7 @@ export async function runPass({
 }
 
 export async function runReview(options) {
-  const evidence = await newReport(options.version, false);
+  const evidence = await newReport(options, false);
   const timing = await runPass({ ...options, evidence, capture: false });
   const capture = await runPass({
     ...options,

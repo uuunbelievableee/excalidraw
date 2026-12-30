@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const digest = "REPLACE_WORKER_SHA256";
+const productionOrigin = "https://ai-builder-l1-redo-20261229.vercel.app";
 const projectHost =
   /^ai-builder-l1-redo-20261229-[a-z0-9-]+-unbelievable1\.vercel\.app$/;
 const maxRequest = 16384;
@@ -32,6 +33,56 @@ function reply(data, status = 200) {
     });
   }
   return Response.json({ ok: false, stage: "size" }, { headers });
+}
+
+// A long browser pass can outlive an idle HTTP connection. Send only JSON
+// whitespace until the single sanitized reply is available. Do not buffer
+// this stream in a gzip encoder. The controller caps the entire body at 5 MB.
+function streamingReply(data) {
+  const beat = Buffer.from(`${" ".repeat(2048)}\n`);
+  let cancelled = false;
+  let timer;
+  const body = new ReadableStream({
+    async start(controller) {
+      let count = 0;
+      const pulse = () => {
+        controller.enqueue(beat);
+        if (++count === 40) {
+          clearInterval(timer);
+        }
+      };
+      pulse();
+      timer = setInterval(pulse, 8000);
+      try {
+        const result = await run(data, () => cancelled);
+        if (cancelled) {
+          return;
+        }
+        const payload = Buffer.from(JSON.stringify(result));
+        if (payload.byteLength <= 4900000) {
+          for (let offset = 0; offset < payload.byteLength; offset += 65536) {
+            controller.enqueue(payload.subarray(offset, offset + 65536));
+          }
+        } else {
+          controller.enqueue(Buffer.from('{"ok":false,"stage":"size"}'));
+        }
+        controller.close();
+      } finally {
+        clearInterval(timer);
+      }
+    },
+    cancel() {
+      cancelled = true;
+      clearInterval(timer);
+    },
+  });
+  return new Response(body, {
+    headers: {
+      ...headers,
+      "Cache-Control": "private, no-store, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
 }
 
 function authorized(request) {
@@ -76,17 +127,43 @@ async function readPayload(request) {
   );
   const { action, origin, share, mode, version } = data;
   const site = new URL(origin);
+  const production = origin === productionOrigin;
   if (
     site.protocol !== "https:" ||
     site.origin !== origin ||
     site.port ||
-    !projectHost.test(site.hostname) ||
+    (!production && !projectHost.test(site.hostname)) ||
     site.hostname === process.env.VERCEL_URL ||
     !["probe", "denied", "timing", "capture"].includes(action)
   ) {
     throw new Error();
   }
-  if (action !== "probe" || share) {
+  if (production) {
+    // The deployment automation key authenticates only the worker. Never
+    // redeem a share or submit an ordinary reviewer login at the public site.
+    if (
+      mode !== "production" ||
+      "share" in data ||
+      action === "denied" ||
+      !/^[a-f0-9]{7,40}$/.test(version) ||
+      (action === "probe" && "accessCode" in data)
+    ) {
+      throw new Error();
+    }
+    if (action !== "probe") {
+      const grant =
+        /^assessment\.[A-Za-z0-9_-]{43}\.(\d{13})\.(0|\d{13})\.[a-f0-9]{64}$/.exec(
+          data.accessCode,
+        );
+      if (
+        !grant ||
+        Number(grant[1]) !== data.deadlineMs ||
+        (action === "capture") !== (grant[2] === "0")
+      ) {
+        throw new Error();
+      }
+    }
+  } else if (action !== "probe" || share) {
     if (
       typeof share !== "string" ||
       !/^[A-Za-z0-9_-]{8,256}$/.test(share) ||
@@ -189,6 +266,7 @@ async function enter(page, data) {
 
 async function probe(data, out) {
   const { origin, version, action, share } = data;
+  const production = origin === productionOrigin;
   out.stage = "browser";
   const browser = await launch(origin);
   try {
@@ -198,6 +276,9 @@ async function probe(data, out) {
     });
     out.browser = true;
     out.stage = "anonymous";
+    if (production && (await page.context().cookies()).length) {
+      throw new Error();
+    }
     const url = `${origin}/api/sandbox`;
     const anonymous = await page.request.get(origin, options);
     out.anonymous = anonymous.status();
@@ -207,11 +288,21 @@ async function probe(data, out) {
       data: {},
     });
     out.anonymousAPI = guest.status();
-    if (!rejected(anonymous) || !rejected(guest)) {
-      throw new Error();
-    }
-    if (!share) {
-      return;
+    if (production) {
+      if (
+        out.anonymous !== 200 ||
+        out.anonymousAPI !== 401 ||
+        (await guest.json()).error !== "unauthorized"
+      ) {
+        throw new Error();
+      }
+    } else {
+      if (!rejected(anonymous) || !rejected(guest)) {
+        throw new Error();
+      }
+      if (!share) {
+        return;
+      }
     }
     await page.context().clearCookies();
     out.stage = "entry";
@@ -232,7 +323,9 @@ async function probe(data, out) {
       }
       return;
     }
-    await enter(page, data);
+    if (!production) {
+      await enter(page, data);
+    }
     const board = await page.request.get(origin, options);
     out.entered = board.status();
     if (!board.ok()) {
@@ -266,7 +359,7 @@ async function probe(data, out) {
       button.click(),
     ]);
     out.challenge = challenge.status();
-    if (out.challenge === 503) {
+    if (!production && out.challenge === 503) {
       if ((await challenge.json()).error !== "disabled") {
         throw new Error();
       }
@@ -327,10 +420,22 @@ async function handle(request) {
   if (request.method !== "POST" || !authorized(request)) {
     return reply({ ok: false, stage: "locked" }, 401);
   }
+  let data;
+  try {
+    data = await readPayload(request);
+  } catch {
+    return reply({ ok: false, stage: "input" });
+  }
+  if (data.origin === productionOrigin) {
+    return streamingReply(data);
+  }
+  return reply(await run(data));
+}
+
+async function run(data, cancelled = () => false) {
   const out = { ok: false, stage: "input" };
   let runner;
   try {
-    const data = await readPayload(request);
     const {
       origin,
       version,
@@ -342,11 +447,16 @@ async function handle(request) {
     } = data;
     if (action === "probe" || action === "denied") {
       await probe(data, out);
+      if (origin === productionOrigin) {
+        // Exercise attachment-sized delivery before the startup budget begins.
+        out.padding = "A".repeat(1048576);
+      }
     } else {
       out.stage = "window";
       const check = () => {
         const remaining = deadlineMs - Date.now();
         if (
+          cancelled() ||
           !Number.isSafeInteger(deadlineMs) ||
           remaining <= 0 ||
           remaining > 780000
@@ -366,7 +476,8 @@ async function handle(request) {
         launch,
         check,
         accessCode: async () => accessCode,
-        enter: (page) => enter(page, data),
+        enter:
+          origin === productionOrigin ? undefined : (page) => enter(page, data),
         capture: action === "capture",
       });
       out.network = pass.network;
@@ -397,12 +508,15 @@ async function handle(request) {
       out.network = error.network;
       out.partial = error.partial;
       out.durationMs = error.durationMs;
+      if (error.exportVerified === true) {
+        out.exportVerified = true;
+      }
       if (error.report) {
         out.files = await readEvidence(error.report).catch(() => undefined);
       }
     }
   }
-  return reply(out);
+  return out;
 }
 
 export default { fetch: handle };

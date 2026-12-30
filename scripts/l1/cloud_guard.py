@@ -1,4 +1,4 @@
-"""Independent stop guard for one exclusive, resume-only Preview exercise."""
+"""Independent stop guard for one exclusive, resume-only browser exercise."""
 
 import argparse
 import hashlib
@@ -50,10 +50,12 @@ def publish(path, payload):
     temporary.replace(path)
 
 
-def revoke(directory):
+def revoke(directory, production=False):
     # Do not wait on Vercel, and do not inherit the credential input pipe.
+    close = (["scripts/l1/production_review.py", "--close", "--dir"] if production
+             else ["scripts/l1/close_review.py"])
     return subprocess.Popen(
-        [sys.executable, "-B", "scripts/l1/close_review.py", str(directory)],
+        [sys.executable, "-B", *close, str(directory)],
         cwd=ROOT, start_new_session=True, stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
@@ -95,7 +97,7 @@ def stop_and_verify(client, target, issued, cutoff, result):
         time.sleep(2)
 
 
-def shutdown(client, directory, target, finish_by, result):
+def shutdown(client, directory, target, finish_by, result, production=False):
     ready = directory / "ready.json"
     try:
         ready.unlink(missing_ok=True)
@@ -105,19 +107,24 @@ def shutdown(client, directory, target, finish_by, result):
     try:
         issued = (directory / "start.pending").stat().st_mtime
     except FileNotFoundError:
-        return
+        if not production:
+            return
+        # The worker can be retired even if the operator died before minting a
+        # ticket. No start marker means no authority to stop a running machine.
+        issued = None
     except OSError:
         # Check conservatively if we cannot read the in-flight marker.
         issued = time.time()
         result["localError"] = True
-    result["pending"] = True
+    result["pending"] = issued is not None
     closer = None
     try:
-        closer = revoke(directory)
+        closer = revoke(directory, production)
     except (OSError, subprocess.SubprocessError):
         pass
     # Reserve time for the last pair of five-second provider requests.
-    stop_and_verify(client, target, issued, finish_by - 14, result)
+    if result["pending"]:
+        stop_and_verify(client, target, issued, finish_by - 14, result)
     if closer:
         try:
             result["closed"] = closer.wait(timeout=max(0, finish_by - time.monotonic() - 1)) == 0
@@ -126,7 +133,7 @@ def shutdown(client, directory, target, finish_by, result):
             pass
 
 
-def supervise(client, directory, parent, target, cancelled):
+def supervise(client, directory, parent, target, cancelled, *, production=False):
     info = directory.lstat()
     if (
         not directory.is_absolute() or not stat.S_ISDIR(info.st_mode)
@@ -170,9 +177,9 @@ def supervise(client, directory, parent, target, cancelled):
             result["reason"] = why
         finally:
             finish_by = min(end, time.monotonic()) + CLOSE_SECONDS
-            shutdown(client, directory, target, finish_by, result)
+            shutdown(client, directory, target, finish_by, result, production)
         return not result.get("localError") and (
-            not result["pending"] or (
+            (not result["pending"] and (not production or result["closed"])) or (
                 result["stopped"] and result["sameMachine"] and result["closed"]
                 and result["usedAfter"] is not None
             )
@@ -184,6 +191,7 @@ def supervise(client, directory, parent, target, cancelled):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--confirm-exclusive-use", action="store_true", required=True)
+    parser.add_argument("--production-worker", action="store_true")
     parser.add_argument("--dir", type=Path, required=True)
     args = parser.parse_args()
     cancelled = False
@@ -199,7 +207,8 @@ def main():
         token, parent, target = (config[k] for k in ("token", "parent", "identity"))
         if not (isinstance(token, str) and 0 < len(token) <= 4096 and type(parent) is int and parent > 1):
             return 1
-        if supervise(guard.OpenLabs(token), args.dir, parent, target, lambda: cancelled):
+        if supervise(guard.OpenLabs(token), args.dir, parent, target, lambda: cancelled,
+                     production=args.production_worker):
             return 0
     except Exception:
         # Never emit a traceback, provider data, credentials, or command output.

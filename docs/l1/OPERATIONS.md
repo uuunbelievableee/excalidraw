@@ -18,14 +18,14 @@
 
 ## 课程域名
 
-已在独立项目添加 `l1-redo-uuunbelievableee.builder.openlabs.live`。在 OpenLabs 第 1 课补充邮件原线程提交子域名和当前 Vercel 显示的 TXT 记录。值如发生变化，以本项目实际域名详情为准。OpenLabs 添加后，先查 Vercel 的验证和路由状态，再用全新浏览器检验 HTTPS 与访问保护。Vercel 已添加域名这一状态独立于证书生效和正式应用发布。
+已在独立项目添加 `l1-redo-uuunbelievableee.builder.openlabs.live`。当前暂停 DNS 检查与联络。未来恢复此项后才在补充邮件原线程提交子域名及当次 TXT。值如发生变化，以本项目实际域名详情为准。OpenLabs 添加后，先查 Vercel 的验证和路由状态，再用全新浏览器检验 HTTPS 与访问保护。Vercel 已添加域名这一状态独立于证书生效和正式应用发布。
 
 ## 正式上线准备
 
 需要单独的发布授权。核对分支、干净工作区、本地检查点及 fork 的部署联动。若推送新分支会触发旧项目构建，先使用隔离的新项目和经审核的源码快照。禁止复用旧项目关联、发布分支、标签或域名。验收完成后按获准范围推送本次代码、创建新的正式版本标签，并记录实际提交、域名与标签。
 
 1. 只使用已建的独立免费项目 `ai-builder-l1-redo-20261229`。优先使用下文的独立目录，不关联 Git。使用 Node 24，函数 `api/sandbox.mjs` 最长 60 秒。已在无平台凭证的受保护 Preview 检查白板和按钮可见、服务器源码不可公开下载，向同源接口 POST 空 JSON 对象返回 503 和 disabled。若后续路由或权限不符合预期，停止配置。
-2. 在新项目 Settings → Domains 添加未占用的 `<name>.builder.openlabs.live`。按补充邮件在获得发送许可后，把子域名和 Vercel 当次显示的 TXT 验证值私下交给 OpenLabs。等待 HTTPS 验证成功，核对大陆网络的白板和嵌入连接。
+2. 在独立项目中核对默认域，配置 `https://ai-builder-l1-redo-20261229.vercel.app`。课程地址另列待办。
 3. 在受信任的本机运行 `node scripts/l1/credentials.mjs owner reviewer`。脚本在系统临时目录下建立私有子目录，只显示目录路径。两份以 `.access` 结尾的独立口令文件分别交付对应用户。把验证记录及签名密钥通过安全输入方式配置到新项目。确认配置、备份和交付后清理临时凭证文件。
 4. 在新项目 Settings → Environment Variables **仅对 Production** 配置下表变量，生效需一次新部署。平台凭证从课程报名账号的账户页获得。所有变量仅供服务端，禁止前端公开前缀、命令行参数明文、Git、聊天和日志。
 5. 新部署使用最终域名。在该域名发起同源 POST 请求，路径为 `/api/sandbox`，请求类型为 `application/json`，不带登录凭证，正文为 `{}`。确认 401，禁止触发上游开机。预览环境和配置不全的环境返回 503。真实开机验证需要在批准范围内执行。按 [验收报告](ACCEPTANCE.md) 补齐实测。正式运行只依赖云端请求和课程机器。
@@ -127,3 +127,12 @@
 | 额度耗尽 | 等待当天配额重置。若平台已经清理机器，下次开机会重建工具环境，历史文件需自行从备份恢复。 |
 
 参考 [Vercel Node.js 函数](https://vercel.com/docs/functions/runtimes/node-js)、[环境变量](https://vercel.com/docs/environment-variables)、[code-server 官方发行](https://github.com/coder/code-server/releases/tag/v4.146.0)。
+
+## 正式域名的独立自动验收
+
+仅限已授权、机器独占的一次验收。由独立项目的受保护自动化浏览器直接访问默认 Production 域名，测试站管理凭证只在控制请求使用。浏览器不继承个人登录。Mac 负责调度、停机与接收证据。正式日常使用无需该浏览器、实验权限或守卫。
+
+1. 在新的 0700 `l1-review-` 目录准备本轮 nonce，先部署独立浏览器。仅在这次受控发布中，额外设置 Production 敏感变量 `L1_ASSESSMENT`，含本轮独立验证记录、签发密钥、绝对失效时间、机器指纹、起始用量、新测试子目录。禁止把此账号加入日常 `L1_GRANTS`。正式版沿用原安装和同一服务，仅测试身份会进入专用空目录。
+2. 预检用 `python3 -B scripts/l1/production_review.py --dir <本轮目录> --preflight`。新浏览器检查匿名首页 200、匿名接口和错误授权 401、版本和 1 MiB 完整响应。仅在同机停机且至少剩余本轮预算时继续。
+3. 仅执行一次 `python3 -B scripts/l1/production_review.py --dir <本轮目录> --authorized-single-recovery`。独立守卫就绪后才签限时授权，首次启动窗口 38 秒，后续会话只重连。若中断先查启动标记及停机结果，不重发。异常清理命令为同目录的 `--close`，它只撤浏览器权限和临时部署，不能取代核对机器停机。
+4. 核对守卫结果、用量、关闭记录，确认浏览器和自动化权限已撤。仅删除本轮 `L1_ASSESSMENT` 环境变量，用相同受审计候选包重新部署，确认默认域上的白板和授权拒绝。原部署快照仍可能保留当时的配置，需核对精确来源限制、验收窗口到期以及历史部署的访问保护。不要将验收部署提升为日常回滚目标。

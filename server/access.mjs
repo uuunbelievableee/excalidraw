@@ -133,3 +133,39 @@ export function createAccess(signingKey, verifiers) {
   }
   return { authorized: (cookies) => !!sessionEnd(cookies), sessionEnd, login };
 }
+
+// A limited reviewer can reconnect until the deadline. Only the first signed
+// login can request a resume. The code alone never authorizes a session.
+export function limitedLogin(origin, id, issuer, expires) {
+  if (!/^[a-f0-9]{64}$/.test(issuer) || !Number.isSafeInteger(expires)) {
+    throw new Error("Invalid review window");
+  }
+  return function reviewGrant(value) {
+    const match =
+      /^((?:reviewer|assessment)\.[A-Za-z0-9_-]{43})\.(\d{13})\.(0|\d{13})\.([a-f0-9]{64})$/.exec(
+        value,
+      );
+    if (!match || !match[1].startsWith(`${id}.`)) {
+      return;
+    }
+    const [, code, until, by, tag] = match;
+    const deadline = Number(until);
+    const resumeBy = Number(by);
+    const now = Date.now();
+    if (
+      deadline <= now ||
+      deadline > expires ||
+      deadline - now > 780000 ||
+      (resumeBy &&
+        (resumeBy <= now || resumeBy > deadline || resumeBy - now > 40000))
+    ) {
+      return;
+    }
+    const expected = createHmac("sha256", Buffer.from(issuer, "hex"))
+      .update([origin, code, until, by].join("|"))
+      .digest();
+    if (timingSafeEqual(expected, Buffer.from(tag, "hex"))) {
+      return { code, deadline, resumeBy };
+    }
+  };
+}

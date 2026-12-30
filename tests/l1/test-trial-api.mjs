@@ -300,3 +300,78 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_val
     },
   );
 });
+
+test("Production isolates, limits and revokes assessment without disabling regular access", async (t) => {
+  const { provider } = await fixture(t);
+  const assessment = await newGrant("assessment");
+  const environment = {
+    VERCEL_ENV: "production",
+    L1_ORIGIN: origin,
+    OPENLABS_TOKEN: config.token,
+    L1_GRANTS: reviewer.verifier,
+    L1_SIGNING_KEY: config.signingKey,
+  };
+  const assessmentEnv = JSON.stringify({
+    verifier: assessment.verifier,
+    issuer: config.issuer,
+    review: config.review,
+    expires: config.expires,
+  });
+  async function instance(label, extra = {}) {
+    const previous = process.env;
+    try {
+      process.env = { ...environment, ...extra };
+      return (await import(`../../api/sandbox.mjs?scope=${label}`)).default
+        .fetch;
+    } finally {
+      process.env = previous;
+    }
+  }
+  function ticket(by = 0) {
+    const fields = [assessment.code, deadline, by];
+    const tag = createHmac("sha256", Buffer.from(config.issuer, "hex"))
+      .update([origin, ...fields].join("|"))
+      .digest("hex");
+    return [...fields, tag].join(".");
+  }
+  const active = await instance("during", { L1_ASSESSMENT: assessmentEnv });
+  const retired = await instance("after");
+  const invalid = await instance("unsafe", { L1_GRANTS: assessment.verifier });
+  assert.equal((await invalid(request(assessment.code))).status, 503);
+  for (const value of [
+    assessment.code,
+    ticket(start + 45000),
+    grant(),
+    `${ticket()}a`,
+  ]) {
+    assert.equal((await active(request(value))).status, 401);
+  }
+  assert.equal((await retired(request(ticket(start + 30000)))).status, 401);
+  assert.equal(provider.calls.length, 0);
+  assert.equal((await active(request(ticket()))).status, 502);
+  const response = await active(request(ticket(start + 30000)));
+  assert.equal(response.status, 200);
+  const cookie = response.headers.get("set-cookie");
+  assert.ok(cookie.includes("Max-Age=720"));
+  const session = { cookie: cookie.split(";")[0] };
+  assert.equal((await active(request(undefined, session))).status, 200);
+  assert.equal((await retired(request(undefined, session))).status, 401);
+  assert.equal((await retired(request(assessment.code))).status, 401);
+  const ordinary = await active(request(reviewer.code));
+  assert.equal(ordinary.status, 200);
+  assert.equal(
+    (
+      await retired(
+        request(undefined, {
+          cookie: ordinary.headers.get("set-cookie").split(";")[0],
+        }),
+      )
+    ).status,
+    200,
+  );
+  provider.sandbox.state = "stopped";
+  assert.equal((await active(request(undefined, session))).status, 502);
+  provider.now = deadline;
+  assert.equal((await active(request(undefined, session))).status, 401);
+  assert.equal(provider.calls.filter((path) => path === "POST /").length, 1);
+});

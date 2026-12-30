@@ -8,8 +8,12 @@ import { chromium } from "playwright";
 import { serve } from "../../scripts/l1/serve.mjs";
 import { newGrant } from "../../server/access.mjs";
 
+import { checkExport } from "./cloud-editor.mjs";
+
 const origin = "https://board.example";
 const preview = "https://offline.daytonaproxy01.net";
+// Use a synthetic value that checkExport can recognize even without its URL.
+const previewMarker = `offline.${randomBytes(32).toString("base64url")}`;
 const localFetch = global.fetch;
 const machine = {
   running: false,
@@ -59,7 +63,7 @@ async function provider(url, options) {
   const generation = ++machine.previews;
   return Response.json({
     port: 8080,
-    url: `${preview}/${generation}`,
+    url: `${preview}/${generation}?signed=${previewMarker}`,
     expiresAt: Date.now() + (generation === 2 ? 60000 : 3600000),
   });
 }
@@ -97,10 +101,15 @@ async function visitor(browser, local) {
   await page.route("**/*", async (route) => {
     const request = route.request();
     const target = new URL(request.url());
-    if (target.origin === preview && /^\/\d+$/.test(target.pathname)) {
+    if (
+      target.origin === preview &&
+      /^\/\d+$/.test(target.pathname) &&
+      target.searchParams.get("signed") === previewMarker
+    ) {
+      const generation = target.pathname.slice(1);
       return route.fulfill({
         contentType: "text/html",
-        body: `<input aria-label="fixture ${target.pathname.slice(1)}">`,
+        body: `<body style="display:grid;place-items:center"><input aria-label="fixture ${generation}"></body>`,
       });
     }
     if (target.origin !== origin) {
@@ -182,9 +191,41 @@ async function verify(browser, local, config, activate) {
   await user.button.click();
   await user.checkFrame(3);
 
-  stage = "reviewer enrollment and targeted revocation";
+  stage = "reviewer enrollment";
   await guest.login(config.reviewer.code);
   await guest.checkFrame(4);
+  stage = "reviewer keyboard focus and safe whiteboard export";
+  const field = guest.page
+    .frameLocator('iframe[title="VS Code"]')
+    .getByLabel("fixture 4");
+  await field.hover();
+  await field.click();
+  assert.ok(
+    await field.evaluate((el) => el.ownerDocument.activeElement === el),
+  );
+  await guest.page.keyboard.type("offline");
+  assert.equal(await field.inputValue(), "offline");
+  await guest.page.keyboard.press("ControlOrMeta+z");
+  assert.equal(await field.inputValue(), "");
+  const canvas = await guest.page.locator("canvas.interactive").elementHandle();
+  await guest.page.waitForFunction((board) => {
+    const storage = board.ownerDocument.defaultView.localStorage;
+    return JSON.parse(storage.getItem("excalidraw") || "[]").some(
+      (item) => !item.isDeleted && item.link === "#vscode",
+    );
+  }, canvas);
+  await canvas.dispose();
+  const beforeExport = machine.calls;
+  // Save As takes focus back from the iframe. Keep the signed fixture active
+  // while checking browser storage and the real serialized drawing in memory.
+  await checkExport(guest.page);
+  await guest.button.click();
+  await guest.checkFrame(4);
+  assert.equal(machine.calls, beforeExport);
+  process.stdout.write(
+    "PASS reviewer focus, editor undo and in-memory whiteboard export with a live mocked preview\n",
+  );
+  stage = "targeted revocation after export";
   activate(config.revoked);
   const before = machine.calls;
   await guest.page.getByTestId("vscode-reconnect").click();
@@ -224,7 +265,11 @@ async function main() {
   try {
     browser = await chromium.launch({
       channel: process.env.L1_BROWSER || "chrome",
-      args: ["--host-resolver-rules=MAP * ~NOTFOUND"],
+      args: [
+        "--disable-background-networking",
+        "--no-proxy-server",
+        "--host-resolver-rules=MAP * ~NOTFOUND",
+      ],
     });
     await verify(browser, board.origin, config, (instance) => {
       active = instance;

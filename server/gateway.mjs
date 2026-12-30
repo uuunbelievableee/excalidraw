@@ -29,10 +29,14 @@ export function disabled() {
 }
 
 export function createGateway(
-  { origin, signingKey, grants, reviewGrant },
-  start,
+  { origin, signingKey, grants, reviewGrant: limited, assessment },
+  open,
 ) {
-  const access = createAccess(signingKey, grants);
+  const regular = {
+    access: createAccess(signingKey, grants),
+    start: open,
+    reviewGrant: limited,
+  };
   return async function handle(request) {
     const began = performance.now();
     if (request.method !== "POST") {
@@ -86,7 +90,16 @@ export function createGateway(
 
     let cookie;
     try {
-      let deadline = access.sessionEnd(headers.get("cookie"));
+      const cookies = headers.get("cookie");
+      // Selection conveys no authority. Each path authenticates against its
+      // own verifiers, and the temporary identity has no ordinary privileges.
+      const { access, start, reviewGrant } =
+        assessment &&
+        (body.accessCode?.startsWith("assessment.") ||
+          assessment.access.authorized(cookies))
+          ? assessment
+          : regular;
+      let deadline = access.sessionEnd(cookies);
       let resumeBy = 0;
       if (!deadline) {
         if (!body.accessCode) {

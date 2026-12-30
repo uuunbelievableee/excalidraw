@@ -65,7 +65,7 @@ def setup(directory, candidate):
         for name in ("access","gateway","openlabs"):
             shutil.copyfile(ROOT/f"server/{name}.mjs",target/f"server/{name}.mjs")
         wrapper=(ROOT/"scripts/l1/trial_api.mjs").read_text()
-        require(wrapper.count("../../server/")==2,"adapter")
+        require(wrapper.count("../../server/")==3,"adapter")
         (target/"api/sandbox.mjs").write_text(wrapper.replace("../../server/","../server/"))
         # Restrict the temporary sensitive value to Preview. Vercel snapshots
         # variables at deploy time, so also retire this exact deployment at close.
@@ -155,27 +155,30 @@ def record_pass(result, dest, action):
         return metrics,False
 
 
-def finish_guard(guard, directory):
+def finish_guard(guard, directory, *, no_start_cleanup=None):
     if guard.poll() is None:
         guard.terminate()
     guard.wait(timeout=125)
     if not (directory/"start.pending").exists():
-        # The guard intentionally makes no cloud calls before the first ticket.
-        # Retire this trial only after confirming it has exited.
-        require(close(directory),"preflight cleanup failed")
+        # Only clean up unused test resources after the guard has exited.
+        require((no_start_cleanup or close)(directory),"preflight cleanup failed")
     outcome=load(directory/"result.json")
     print("Independent guard",outcome,flush=True)
     require(outcome["pending"] and outcome["stopped"] and outcome["sameMachine"]
             and outcome["closed"] and outcome["usedAfter"] is not None, "check guard")
 
 
-def experiment(directory):
+def experiment(directory, *, production=False):
     check_dir(directory)
     require(not any((directory/n).exists() for n in ("guard.lock","start.pending","result.json")), "spent")
     info=load(directory/"experiment")
     require(0<=time.time()-load(directory/"preflight")<1800 and
             info["expires"]>time.time()*1000+920000,"fresh preflight required")
-    params=options(directory)
+    if production:
+        import production_review
+        params=production_review.checked_options(directory)
+    else:
+        params=options(directory)
     token=keychain(build_keychain_helper())
     require(token,"keychain")
     root=ROOT/".l1-evidence"
@@ -188,7 +191,7 @@ def experiment(directory):
     for sig in (signal.SIGTERM,signal.SIGHUP):
         signal.signal(sig,interrupt)
     guard=start_private([sys.executable,"-B","scripts/l1/cloud_guard.py","--dir",str(directory),
-                         "--confirm-exclusive-use"],
+                         "--confirm-exclusive-use",*(["--production-worker"] if production else [])],
                         json.dumps({"token":token,"identity":info["identity"],"parent":os.getpid()}),
                         start_new_session=True)
     try:
@@ -234,11 +237,13 @@ def experiment(directory):
             else:
                 require(reports_ok,"incomplete evidence")
                 require(result.get("ok"),"screenshot flow")
+                if production:
+                    require(result.get("exportVerified") is True,"export incomplete")
                 require(timing and timing.get("ok"),"timing incomplete")
     finally:
         for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP):
             signal.signal(sig,signal.SIG_IGN)
-        finish_guard(guard,directory)
+        finish_guard(guard,directory,no_start_cleanup=production_review.close if production else None)
 
 
 if __name__=="__main__":

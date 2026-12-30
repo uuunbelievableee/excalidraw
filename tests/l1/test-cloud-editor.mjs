@@ -14,6 +14,8 @@ import {
 } from "./cloud-editor.mjs";
 import { followsCommand, matchesOutput } from "./editor-flow.mjs";
 
+const productionOrigin = "https://ai-builder-l1-redo-20261229.vercel.app";
+
 test("reopen readback accepts fresh output with no echo and rejects a stale hello", () => {
   const marker = "l1-done-test";
   const read = (lines, index) =>
@@ -91,7 +93,10 @@ test("the isolated browser worker rejects bad authentication, foreign targets an
         body: JSON.stringify({ ...sample, ...patch }),
       }),
     );
-    assert.equal(res.headers.get("cache-control"), "private, no-store");
+    assert.match(
+      res.headers.get("cache-control"),
+      /^private, no-store(, no-transform)?$/,
+    );
     const body = await res.json();
     assert.equal(body.ok, false);
     assert.ok(!JSON.stringify(body).includes(key));
@@ -103,8 +108,257 @@ test("the isolated browser worker rejects bad authentication, foreign targets an
   assert.equal(await call({ origin: `https://${host}` }), "input");
   assert.equal(await call({ origin: "https://other.example" }), "input");
   assert.equal(await call({ padding: "文".repeat(6000) }), "input");
+  const production = {
+    origin: productionOrigin,
+    mode: "production",
+    share: undefined,
+    accessCode: [
+      "assessment",
+      randomBytes(32).toString("base64url"),
+      sample.deadlineMs,
+      Date.now() - 30000,
+      randomBytes(32).toString("hex"),
+    ].join("."),
+  };
+  // The worker can only accept time-limited assessment tickets. This
+  // well-formed expired fixture reaches the clock check, never Chromium.
+  assert.equal(await call(production), "window");
+  assert.equal(await call({ ...production, action: "capture" }), "input");
+  assert.equal(await call({ ...production, action: "probe" }), "input");
+  assert.equal(await call({ ...production, action: "denied" }), "input");
+  assert.equal(await call({ ...production, deadlineMs: Date.now() }), "input");
+  assert.equal(await call({ ...production, accessCode: "invalid" }), "input");
+  assert.equal(await call({ ...production, share: sample.share }), "input");
+  assert.equal(await call({ ...production, origin: sample.origin }), "input");
+  assert.equal(await call({ ...production, mode: "share" }), "input");
   process.env.VERCEL_ENV = "production";
   assert.equal(await call({}), "locked");
+  assert.equal(await call(production), "locked");
+});
+
+test("public preflight uses no Preview headers, cookies or working credential", async (t) => {
+  const original = process.env;
+  t.after(() => {
+    process.env = original;
+  });
+  const host = "ai-builder-l1-redo-20261229-worker-unbelievable1.vercel.app";
+  process.env = { VERCEL_URL: host, VERCEL_ENV: "preview" };
+  const key = randomBytes(32).toString("hex");
+  const source = await readFile(
+    new URL("../../scripts/l1/browser_worker.mjs", import.meta.url),
+    "utf8",
+  );
+  const digest = createHash("sha256").update(key).digest("hex");
+  // Test the request boundary without loading Chromium or using a network.
+  const fixture = source
+    .replace("REPLACE_WORKER_SHA256", digest)
+    .replace("const browser = await launch(origin);", "const browser = fake;");
+  const { default: worker, fake } = await import(
+    `data:text/javascript;base64,${Buffer.from(
+      `export const fake={};
+       const setInterval = (pulse, ms) => Object.assign(fake,{pulse,ms});
+       const clearInterval = () => { fake.closed = true; };
+       ${fixture}`,
+    ).toString("base64")}`
+  );
+  const origin = productionOrigin;
+  const api = `${origin}/api/sandbox`;
+  const guest = {
+    status: () => 401,
+    json: async () => ({ error: "unauthorized" }),
+  };
+  let observer;
+  let wrong = "";
+  const send = () => observer({ url: () => api });
+  fake.newPage = async () => ({
+    context: () => ({ cookies: async () => [], clearCookies: async () => {} }),
+    request: {
+      get: async (site, options) => {
+        assert.equal(site, origin);
+        assert.equal(options.headers, undefined);
+        return { status: () => 200, ok: () => true };
+      },
+      post: async (site, { data, headers }) => {
+        assert.equal(site, api);
+        assert.deepEqual(headers, { Origin: origin });
+        assert.deepEqual(data, {});
+        return guest;
+      },
+    },
+    on: (_, handler) => {
+      observer = handler;
+    },
+    goto: (site) => assert.equal(site, origin),
+    url: () => origin,
+    locator: () => ({
+      waitFor: async () => {},
+      getAttribute: async () => "build-abcdef0",
+      count: async () => 0,
+    }),
+    getByTestId: () => ({
+      waitFor: async () => {},
+      click: send,
+      fill: (value) => {
+        wrong = value;
+      },
+      press: send,
+    }),
+    waitForResponse: async () => guest,
+  });
+  fake.close = async () => {};
+  const newPage = fake.newPage;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  fake.newPage = async () => {
+    await gate;
+    return newPage();
+  };
+  const response = await worker.fetch(
+    new Request(`https://${host}/api/worker`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${key}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        origin,
+        version: "abcdef0",
+        mode: "production",
+        action: "probe",
+      }),
+    }),
+  );
+  assert.equal(
+    response.headers.get("cache-control"),
+    "private, no-store, no-transform",
+  );
+  assert.equal(response.headers.get("content-encoding"), null);
+  const reader = response.body.getReader();
+  const first = (await reader.read()).value;
+  assert.match(first.toString(), /^ {2048}\n$/);
+  assert.equal(fake.ms, 8000);
+  fake.pulse();
+  assert.deepEqual((await reader.read()).value, first);
+  release();
+  const chunks = [];
+  for (;;) {
+    const { value: chunk, done } = await reader.read();
+    if (done) {
+      break;
+    }
+    assert.ok(chunk.byteLength <= 65536);
+    chunks.push(chunk);
+  }
+  assert.equal(fake.closed, true);
+  assert.ok(chunks.length >= 17);
+  const out = JSON.parse(Buffer.concat(chunks));
+  assert.equal(out.padding?.length, 1048576);
+  assert.ok(/^A+$/.test(out.padding));
+  assert.equal(out.ok, true);
+  assert.equal(out.anonymous, 200);
+  assert.equal(out.anonymousAPI, 401);
+  assert.equal(out.challenge, 401);
+  assert.equal(out.wrong, 401);
+  assert.equal(wrong, "invalid");
+  assert.ok(!JSON.stringify(out).includes(key));
+});
+
+test("the Production runner never redeems Preview access and refuses an inherited login", async () => {
+  const origin = productionOrigin;
+  let inherited = true;
+  let granted = false;
+  let entered = false;
+  const page = Object.assign(new EventEmitter(), {
+    setDefaultNavigationTimeout() {},
+    isClosed: () => false,
+    locator: () => ({ isVisible: async () => false }),
+    context: () => ({
+      cookies: async (site) =>
+        site === origin
+          ? [
+              {
+                name: "__Host-l1",
+                domain: new URL(origin).hostname,
+                path: "/",
+                httpOnly: true,
+                secure: true,
+                sameSite: "Strict",
+              },
+            ]
+          : inherited
+          ? [{}]
+          : [],
+    }),
+  });
+  const run = () =>
+    runPass({
+      origin,
+      version: "abcdef0",
+      workspaceName: "l1-review-012345abcdef",
+      check: () => {},
+      launch: async () => ({
+        newPage: async () => page,
+        close: async () => {},
+      }),
+      enter: () => {
+        entered = true;
+      },
+      accessCode: () => {
+        granted = true;
+        return "private-field";
+      },
+      exercise: async (_, site, _code, { network, beginOpen }) => {
+        assert.equal(site, origin);
+        for (const count of [2, 1]) {
+          beginOpen(performance.now());
+          const url = () => `${site}/api/sandbox`;
+          for (let n = count; n > 0; n--) {
+            page.emit("request", { url });
+            page.emit("response", {
+              url,
+              status: () => (n === 2 ? 401 : 200),
+              headers: () => ({}),
+            });
+          }
+          page.emit("response", {
+            url: () => "https://offline.daytonaproxy01.net/",
+            status: () => 200,
+            request: () => ({ resourceType: () => "document" }),
+          });
+          page.emit("websocket", {
+            url: () => "wss://offline.daytonaproxy01.net/",
+            once: (_, receive) => receive(),
+          });
+        }
+        assert.equal(network.sockets, 2);
+        return { firstKeyMs: 12345 };
+      },
+    });
+  let report;
+  await assert.rejects(run(), (error) => {
+    report = error.report;
+    return error instanceof ReviewPassError;
+  });
+  assert.equal(entered, false);
+  assert.equal(granted, false);
+  assert.equal(dirname(dirname(report)), tmpdir());
+  try {
+    const html = await readFile(report, "utf8");
+    assert.match(html, /Production 默认域名/);
+    assert.doesNotMatch(html, /受保护 Vercel Preview|private-field/);
+  } finally {
+    await rm(dirname(report), { recursive: true });
+  }
+  inherited = false;
+  page.removeAllListeners();
+  const result = await run();
+  assert.equal(entered, false);
+  assert.equal(granted, true);
+  assert.deepEqual(result.network.responses, [401, 200, 200]);
+  assert.equal(result.sample.firstKeyMs, 12345);
+  assert.doesNotMatch(JSON.stringify(result), /private-field|__Host-/);
 });
 
 test("server phases retain numeric, whitelisted counters only", () => {

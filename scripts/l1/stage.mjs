@@ -66,6 +66,7 @@ export async function stage(root, revision) {
             "OPENLABS_TOKEN",
             "L1_GRANTS",
             "L1_SIGNING_KEY",
+            "L1_ASSESSMENT",
             ".daytonaproxy01.net/",
           ].some((text) => data.includes(text))
         ) {

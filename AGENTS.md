@@ -10,7 +10,7 @@
 - 本地开发、依赖、模拟、回归、文档与本分支本地提交已获授权。触发真实云端实验前，集中说明假设、权限、预算、时间、独立截止停机、检查指标并取得当次明确授权。先核实机器没有他人使用。结束时保留文件停机、回查状态并记录用量。旧授权不延续。上线、推送、发布标签、删除、付费、改动既有远端或不可逆操作需另获明确授权。
 - 服务端限定来源、会话、操作、端口和预览主机。打开、导入、恢复白板均不能自行开机。临时预览地址只在运行时使用。密钥、密码、认证头、会话、完整签名链接不得进入仓库、日志、聊天、截图或存档。排查使用脱敏状态和计时，避免倾印环境或原始响应。
 - 每轮先写出可验证的假设并优先程序化本地复现，定位根因再做最小修正。同一问题三次连续失败后重新评估。保留已验证基线。使用隔离浏览器会话，构建产物与源码检查分开进行。
-- 验收需在最终 `*.builder.openlabs.live` 地址确认白板与按钮、点击到实际键盘输入和终端可操作 ≤30 秒、移动与缩放、保存并执行 hello.py、Ctrl+C 中断服务、刷新后元素与文件恢复、预览过期可恢复。冷安装、停机恢复、热启动分开记录。另检授权拒绝、连续点击、额度、空闲停机和开发者设备离线。模拟、真实和学员亲验分别标记。
+- 当前以独立项目默认 Production 域 `ai-builder-l1-redo-20261229.vercel.app` 正式上线和验收。课程子域、DNS 验证和发信暂缓，仅作最终提交待办。确认白板与按钮、点击到实际键盘输入和终端可操作 ≤30 秒、移动与缩放、保存并执行 hello.py、Ctrl+C 中断服务、刷新后元素与文件恢复、预览过期可恢复。冷安装、停机恢复、热启动分开记录。另检授权拒绝、连续点击、额度、空闲停机和开发者设备离线。模拟、真实和学员亲验分别标记。
 - 恢复顺序为本文件 → WORK-STATE.md → 核对分支、HEAD、工作树、在跑资源及授权 → 按需查 L1-TASK-LOG.md 和源码。实况优先，继续未完成步骤。重要决策、故障、阶段、检查点、实验前后、长耗时操作前及暂停或压缩前更新存档。WORK-STATE.md 覆盖写入，原则上 1500 字以内。L1-TASK-LOG.md 追加决策、证据、问题与评审。快照记录最近代码提交，并用 `git rev-parse HEAD` 核实后续记录提交，避免哈希自引用。
 - 在授权范围内自主推进。仅重大里程碑、登录或授权、实质阻塞、重大取舍和人工验收集中通知学员。交付物含源码、仓库与发布标签、线上地址、评审入口、任务记录、验收与性能报告、部署/使用/恢复说明及已知限制。
 - 已验证的经验。恢复元素时关闭定位动画，等浏览器实际取得焦点后输入。验收在新终端执行 Python 并读回输出，工作区出现和 iframe 加载仅作中间计时。临时实验需区分启动被拒、结果不明和已受理，停机回查覆盖最后一次请求的在途时间。不用明文回显替代隐藏输入。
@@ -45,3 +45,5 @@ Workflow for changing translations:
    - Uploads land as unapproved suggestions. A string with an approved translation keeps exporting the approved one, so changing an approved translation also needs an approval (Crowdin editor, or the API: add the translation, then `POST /approvals`).
 4. Sync back: `crowdin download -b master` in the same checkout. The output matches the integration's files byte for byte, so its next sync finds nothing to push.
 5. Check `git diff`: the edited files should match your edits exactly (a mismatch means Crowdin still exports another translation). Commit and push to `l10n_master`; CI recomputes `percentages.json`.
+- 在独立默认域验收时，新浏览器先直接请求公开首页、匿名会话与错误口令。Vercel 测试权限只给管理请求。正式用户独立于限时验收身份，禁止把 assessment 放入普通用户列表。验收身份必须在服务端绑定原机、额度、到期和仅首轮恢复；撤下临时变量后用同一清单发布日常版并回查。
+- 远端浏览器完成和本机收到图片是两件事。先以 1 MiB 固定载荷预检回传，正式验收时分块发送并保活管理连接。用受控阶段事件核实缺失步骤，未收到附件时不能标记图片齐全，不为补图再次开机。

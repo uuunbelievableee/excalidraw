@@ -170,9 +170,14 @@ def worker(directory):
 
 def control(directory, payload, timeout=285):
     """Administrative run command only. The remote browser uses direct HTTPS."""
+    import io
+    import time
+
     check_dir(directory)
     host=load(directory/"worker")["host"]
     require(HOST.fullmatch(host), "worker")
+    streaming = payload.get("mode") == "production" and payload.get("action") in ("probe", "timing", "capture")
+    deadline = time.monotonic() + timeout
     options={"timeout":timeout,"context":ssl.create_default_context()}
     proxy=urlparse(os.environ.get("HTTPS_PROXY",""))
     if proxy.hostname in ("127.0.0.1","localhost") and proxy.scheme=="http":
@@ -184,9 +189,34 @@ def control(directory, payload, timeout=285):
         connection.request("POST","/api/worker",json.dumps(payload).encode(),{
             "Authorization":"Bearer "+load(directory/"worker-key"),
             "x-vercel-protection-bypass":load(directory/"automation"),
-            "Content-Type":"application/json","Accept-Encoding":"gzip","Cache-Control":"no-store"})
+            "Content-Type":"application/json","Accept-Encoding":"identity" if streaming else "gzip",
+            "Cache-Control":"no-store"})
         result=connection.getresponse()
         require(result.status==200, "worker HTTP "+str(result.status))
+        if streaming:
+            # Consume JSON whitespace heartbeats without buffering at a
+            # compression proxy or retrying a possibly accepted browser run.
+            # Allow 3.5 MB of encoded attachments plus Base64 expansion.
+            limit = 5_000_000
+            data = bytearray()
+            while True:
+                remaining = deadline - time.monotonic()
+                require(remaining > 0, "worker deadline")
+                if connection.sock is not None:
+                    connection.sock.settimeout(remaining)
+                chunk = result.read1(65536)
+                if not chunk:
+                    break
+                require(len(data) + len(chunk) <= limit, "worker size")
+                data.extend(chunk)
+            require(result.length in (None, 0), "incomplete worker response")
+            encoding = result.getheader("Content-Encoding", "identity").lower()
+            require(encoding in ("identity", "gzip"), "worker encoding")
+            if encoding == "gzip":
+                with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+                    data = stream.read(limit + 1)
+                require(len(data) <= limit, "worker size")
+            return json.loads(data)
         content=result.read(4600000)
         if result.getheader("Content-Encoding")=="gzip":
             content=gzip.decompress(content)

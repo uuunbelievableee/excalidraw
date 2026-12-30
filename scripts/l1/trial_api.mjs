@@ -1,7 +1,6 @@
 // Staged ONLY as api/sandbox.mjs in the disposable protected review deployment.
 // No public variable, query parameter or generic Preview flag enables this.
-import { createHmac, timingSafeEqual } from "node:crypto";
-
+import { limitedLogin } from "../../server/access.mjs";
 import { createGateway, disabled } from "../../server/gateway.mjs";
 import { createSandbox } from "../../server/openlabs.mjs";
 
@@ -29,34 +28,7 @@ export function configureReview(env) {
     ) {
       return disabled;
     }
-    function reviewGrant(value) {
-      const match =
-        /^(reviewer\.[A-Za-z0-9_-]{43})\.(\d{13})\.(0|\d{13})\.([a-f0-9]{64})$/.exec(
-          value,
-        );
-      if (!match) {
-        return;
-      }
-      const [, code, until, by, tag] = match;
-      const deadline = Number(until);
-      const resumeBy = Number(by);
-      const now = Date.now();
-      if (
-        deadline <= now ||
-        deadline > expires ||
-        deadline - now > 780000 ||
-        (resumeBy &&
-          (resumeBy <= now || resumeBy > deadline || resumeBy - now > 40000))
-      ) {
-        return;
-      }
-      const expected = createHmac("sha256", Buffer.from(issuer, "hex"))
-        .update([origin, code, until, by].join("|"))
-        .digest();
-      if (timingSafeEqual(expected, Buffer.from(tag, "hex"))) {
-        return { code, deadline, resumeBy };
-      }
-    }
+    const reviewGrant = limitedLogin(origin, "reviewer", issuer, expires);
     const handler = createGateway(
       { origin, signingKey, grants, reviewGrant },
       createSandbox({ token, allowCreate: false, review }),
