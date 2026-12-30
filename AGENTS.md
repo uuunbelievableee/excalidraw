@@ -27,6 +27,9 @@
 
 - 云端恢复旧终端可能切换活动分组。标记新终端并核实焦点，辅助视图超时只重读一次，禁止重发命令。几何验收应等待存储和实际边界稳定超过 300 毫秒保存防抖时间，再严格核对白板坐标及标识。异常记录 10 不重复计入功能失败。仅在截图轮测几何与导出。已有停机机器没有有效额度数据时拒绝恢复。
 
+- 回读复跑结果时，辅助视图可能保留 hello 而舍弃命令回显。使用只在本次 Python 成功后输出的随机标记关联证据，按行检查 hello 与标记。无回传图片时可报告已核实的阶段，不把缺少图片记为产品失败或假定截图已存。
+- 用 BACKLOG.md 记录每个交付项、当前实测和外部依赖。登记每轮授权用途及消耗，与停机证据一起更新。DNS 回复只发本项目域名与验证值，优先使用课程补充邮件原线程。
+
 # Crowdin (translations)
 
 Crowdin is the source of truth for `packages/excalidraw/locales/*.json` (except `en.json`). The GitHub integration reads `en.json` from `master` (Crowdin branch `master`, hence `-b master` on every CLI command) and pushes translations to `l10n_master`; edits committed straight to locale files are overwritten on its next sync.

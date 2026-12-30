@@ -12,7 +12,17 @@ import {
   runPass,
   serverTimes,
 } from "./cloud-editor.mjs";
-import { followsCommand } from "./editor-flow.mjs";
+import { followsCommand, matchesOutput } from "./editor-flow.mjs";
+
+test("reopen readback accepts fresh output with no echo and rejects a stale hello", () => {
+  const marker = "l1-done-test";
+  const read = (lines, index) =>
+    matchesOutput(lines, index, /^hello$/, undefined, marker);
+  assert.ok(read(["hello", marker, "$"], 0));
+  assert.equal(read(["hello", "l1-done-previous", "$"], 0), false);
+  assert.equal(read(["hello", "other output", marker, "$"], 0), false);
+  assert.equal(read(["hello", "$ printf '%s%s' 'l1-done-' 'test'"], 0), false);
+});
 
 test("terminal output must follow the current command, including a visual wrap", () => {
   const command = "python3 hello.py";

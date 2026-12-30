@@ -1,10 +1,8 @@
 # L1 工作快照
 
-2026-12-30 01:57 +08:00。第十三阶段完成。本轮开机与 Preview 授权已收尾，**禁止再次开机**。课程正式版未发布。
+2026-12-30 15:44 +08:00。正式交付常规第一轮已安全收尾。独立项目 ai-builder-l1-redo-20261229，分支 learn/l1-redo-20261229。应用候选 999754e1。此次检查点含验收修复、报告和文档，无生产配置变更。用 git rev-parse --short HEAD 核对。现网为受保护安全 Preview，开机接口禁用。上一轮 23.840 秒 Python 证据保留。
 
-- 目标是评审无需开发者在线，从白板点击 Vs 后 30 秒内编辑和操作终端。仓库 excalidraw-l1-redo，分支 learn/l1-redo-20261229。检查点 999754e1 含额度、终端和刷新验收修复。其后仅更新文档，用 `git rev-parse --short HEAD` 核实记录提交。无未提交业务修改。
-- 仅独立项目 ai-builder-l1-redo-20261229。安全 Preview https://ai-builder-l1-redo-20261229-cjjsfqhtr-unbelievable1.vercel.app，版本 999754e1，标记 safe-999754e1，READY，匿名 302，授权首页/版本 200，开机禁用 503。两个实验部署均不存在，项目变量与临时权限为 0。勿重复部署。Production、旧项目、标签与远端未动。
-- 私有记录 /private/tmp/l1-review-mquryrcx 已有 guard.lock、start.pending、result.json，单次授权已耗尽。控制器已退出。独立守卫核实连续两次 GET stopped、同一创建时间指纹。用量 587→677 秒，增加 90 秒，凭证文件已清。
-- 真实汇总 .l1-evidence/2026-12-29T173538Z-3rbxggf3/index.html，应用 0be9adb8，验收 e60e251c。官方自动化入口撤销有效，浏览器无个人登录，业务请求由云端直连。首键 19.710 秒、整行 19.818、终端 22.708、Python 23.840。刷新 8.045 秒文件一致、9.299 输入、13.356 终端，复跑未读回。截图 01–07 通过，08 几何检查失败，09 未验。
-- 离线复现终端切组和保存中间帧。按标记找回原终端并只重读一次，严格核对稳定后的几何。模拟 9/9 及导出通过，.l1-evidence/2026-12-29T175034Z-MR5N8h/index.html。48 个 Node、39 个 Python、正式入口模拟与构建通过。离线修复不代表线上通过。
-- 下一步须新授权。一次独占 13+2 分钟复核新版本两轮全流程，重点为 08、09 与导出。真人入口、实际关机、自然失效及空闲停机另验。正式域名、发件、发布、Git 推送和标签未授权。详见 docs/l1/ACCEPTANCE.md、OPERATIONS.md、RELEASE.md 和 REVIEWER.md。
+- 本次新授权为两轮各 15 分钟及一次按需 100 分钟专项。第一轮已耗用，目录 /private/tmp/l1-review-p2_92j36 的 guard.lock、start.pending、result.json 均在。独立守卫连查两次 stopped、同一指纹、额度 0→178 秒。两临时部署与权限均已清除，环境变量数为 0。仅第二轮（正式部署后）和条件专项未用。
+- 新报告 .l1-evidence/2026-12-30T072931Z-my53l21i/index.html。首次 26.739 秒首键、28.049 整行、30.778 终端、33.523 Python。刷新 11.152 原文件、13.559 输入、18.401 终端、19.878 Python。热启动截图轮 22.303 Python，含采图。截图轮通过几何检查后到达 09，见 hello 但缺命令回显，无法关联本次执行。回传中断无截图，真实导出待验。
+- 代码调整为复跑命令成功后产生随机标记，只接受相邻的 hello 和标记。本机 code-server 故障注入、9 项截图与导出复验通过，.l1-evidence/2026-12-30T074254Z-XkqgVg/index.html。49 Node、39 Python、ESLint 通过。Mac 未运行本项目本机业务服务，未做关机测试。
+- 课程域 l1-redo-uuunbelievableee.builder.openlabs.live 已添加，路由配置有效、Vercel 所有权尚未验证。已请学员在课程补充邮件原线程提交 TXT，未核实原收件人，未代发。正式开机依赖真实回归、门禁与域名验证。源码仅快进推送指定分支。正式标签留到正式验收，课程实际提交渠道待确认。下一步按 BACKLOG.md，复核 TXT、HTTPS 和真实回归授权范围。

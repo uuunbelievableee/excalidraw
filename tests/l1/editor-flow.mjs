@@ -27,6 +27,15 @@ export const followsCommand = (lines, index, command) => {
   );
 };
 
+export function matchesOutput(lines, index, pattern, command, completion) {
+  return (
+    pattern.test(lines[index].trim()) &&
+    (completion
+      ? lines[index + 1]?.trim() === completion
+      : followsCommand(lines, index, command))
+  );
+}
+
 // Only the screenshot-free pass returns these fixed, click-relative metrics.
 export function editorTimingNote(sample) {
   const seconds = (ms) => `${(ms / 1000).toFixed(3)} 秒`;
@@ -430,18 +439,23 @@ export async function exerciseEditor(
     }
     // Read the terminal through VS Code's built-in Accessible View. This also
     // works with the default GPU renderer and without changing user settings.
-    async function output(pattern, precedingCommand) {
-      for (let attempt = 0; attempt < (workspace ? 16 : 42); attempt++) {
+    async function output(pattern, precedingCommand, completion) {
+      // Each palette round trip costs time on the shared worker. After a
+      // command with a completion marker, bound the total readback wait.
+      const deadline = completion ? performance.now() + 18000 : Infinity;
+      for (
+        let attempt = 0;
+        attempt < (workspace ? 16 : 42) && performance.now() < deadline;
+        attempt++
+      ) {
         await delay(attempt === 0 ? 100 : 350);
         const lines = await openBuffer();
         const rawLines = (await lines.allTextContents()).map((line) =>
           line.replaceAll("\u00a0", " "),
         );
         const visible = rawLines.map((line) => line.trim());
-        const match = visible.find(
-          (line, index) =>
-            pattern.test(line) &&
-            followsCommand(rawLines, index, precedingCommand),
+        const match = visible.find((_, index) =>
+          matchesOutput(rawLines, index, pattern, precedingCommand, completion),
         );
         const observed = performance.now();
         if (!match && (attempt === 2 || attempt === 15)) {
@@ -636,13 +650,19 @@ export async function exerciseEditor(
     }
     await terminal(start, reopened);
     stage = "reopened Python command";
-    await command(`python3 ${fileName}`);
+    const nonce = randomBytes(5).toString("hex");
+    // The accessible buffer can retain the output while dropping the echoed
+    // input. Require a fresh marker after hello and only print it on success.
+    // Two printf arguments keep the exact marker out of the command's echo.
+    await command(
+      `python3 ${fileName} && printf '%s%s\\n' 'l1-done-' '${nonce}'`,
+    );
     stage = "reopened Python readback";
-    await output(/^hello$/, `python3 ${fileName}`);
+    await output(/^hello$/, undefined, `l1-done-${nonce}`);
     reopened.outputMs = elapsed(start);
     await terminalShot(
       "09",
-      "刷新后重新打开同一文件，代码未变。在新终端再次执行 Python，命令之后输出 hello。",
+      "刷新后重新打开同一文件，代码未变。在新终端再次执行 Python，已读回 hello 及本次成功标记。",
     );
 
     process.stdout.write(
